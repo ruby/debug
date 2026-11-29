@@ -313,11 +313,14 @@ module DEBUGGER__
         # `launch` runs on debuggee on the same file system
         UI_DAP.local_fs_map_set req.dig('arguments', 'localfs') || req.dig('arguments', 'localfsMap') || true
         @nonstop = true
+        @attached = false
 
         load_extensions req
 
       when 'attach'
         send_response req
+        # The debuggee was already running; a later restart must not kill it (debug#1184).
+        @attached = true
         UI_DAP.local_fs_map_set req.dig('arguments', 'localfs') || req.dig('arguments', 'localfsMap')
 
         if req.dig('arguments', 'nonstop') == true
@@ -395,6 +398,10 @@ module DEBUGGER__
 
       when 'disconnect'
         terminate = args.fetch("terminateDebuggee", false)
+        # VS Code's Restart sends terminateDebuggee together with restart.
+        # An attached process was not started by this session, so restart
+        # only drops the connection (debug#1184).
+        terminate = false if args["restart"] && @attached
 
         SESSION.clear_all_breakpoints
         send_response req

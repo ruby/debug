@@ -37,6 +37,17 @@ module DEBUGGER__
       end
     end
 
+    def test_restart_with_terminateDebuggee_keeps_attached_debuggee_alive
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_dap_disconnect(terminate_debuggee: true, restart: true)
+        attach_to_dap_server
+        assert_reattached
+        # suspends the debuggee so it'll take the later requests (include terminate)
+        suspend_debugee
+        req_terminate_debuggee
+      end
+    end
+
     private
 
     def suspend_debugee

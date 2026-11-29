@@ -69,8 +69,8 @@ module DEBUGGER__
       end
     end
 
-    def req_dap_disconnect(terminate_debuggee:)
-      send_dap_request 'disconnect', restart: false, terminateDebuggee: terminate_debuggee
+    def req_dap_disconnect(terminate_debuggee:, restart: false)
+      send_dap_request 'disconnect', restart: restart, terminateDebuggee: terminate_debuggee
       close_reader
     end
 
