@@ -163,13 +163,35 @@ module DEBUGGER__
       return unless @type
 
       @tp = TracePoint.new(@type) do |tp|
-        if @cond
-          next unless safe_eval tp.binding, @cond
-        end
+        next unless condition_holds?(tp)
         delete if @oneshot
         suspend
       end
     end
+
+    def claims_event? tp
+      @type == tp.event && @tp&.enabled?
+    end
+
+    # The step trace point runs before this breakpoint's. Evaluate the
+    # condition once there and reuse the result here.
+    def preview_condition tp
+      result = @cond ? safe_eval(tp.binding, @cond) : true
+      (Thread.current[:DEBUGGER__cond_cache] ||= {})[object_id] = result
+      result
+    end
+
+    def condition_holds? tp
+      cache = Thread.current[:DEBUGGER__cond_cache]
+      if cache&.key?(object_id)
+        cache.delete(object_id)
+      elsif @cond
+        safe_eval(tp.binding, @cond)
+      else
+        true
+      end
+    end
+    private :condition_holds?
 
     def enable
       return unless @iseq
