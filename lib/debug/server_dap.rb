@@ -982,7 +982,10 @@ module DEBUGGER__
         frame = get_frame(fid)
 
         if (b = frame&.binding) && word = text&.split(/[\s\{]/)&.last
-          words = IRB::InputCompletor::retrieve_completion_data(word, bind: b).compact
+          # InputCompletor is deprecated and forwards here (debug#1079).
+          words = IRB::RegexpCompletor.new.retrieve_completion_data(
+            word, bind: b, doc_namespace: false
+          ).compact
         end
 
         event! :protocol_result, :completions, req, targets: (words || []).map{|phrase|
