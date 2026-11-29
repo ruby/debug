@@ -189,7 +189,8 @@ module DEBUGGER__
       @iseq = iseq
       @type = event
       @line = line
-      @path = iseq.absolute_path
+      # eval'd sources such as ERB have a path but no absolute path (debug#1129)
+      @path = iseq.absolute_path || iseq.path
 
       @key = [@path, @line].freeze
       SESSION.rehash_bps
