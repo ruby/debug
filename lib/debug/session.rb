@@ -155,8 +155,12 @@ module DEBUGGER__
       @ui.remote?
     end
 
-    def stop_stepping? file, line, subsession_id = nil
-      if @bps.has_key? [file, line]
+    def stop_stepping? file, line, subsession_id = nil, tp = nil
+      bp = @bps[[file, line]]
+      # A breakpoint that will not suspend on this event must not cancel
+      # the step (debug#1191). Callers without an event still mean
+      # "a breakpoint is set on this line".
+      if bp && (tp.nil? || line_breakpoint_stops?(bp, tp))
         true
       elsif subsession_id && @subsession_id != subsession_id
         true
@@ -164,6 +168,11 @@ module DEBUGGER__
         false
       end
     end
+
+    def line_breakpoint_stops? bp, tp
+      bp.respond_to?(:claims_event?) && bp.claims_event?(tp) && bp.preview_condition(tp)
+    end
+    private :line_breakpoint_stops?
 
     def activate ui = nil, on_fork: false
       @ui = ui if ui
