@@ -76,6 +76,7 @@ module DEBUGGER__
 
         rescue GreetingError => e
           DEBUGGER__.warn "GreetingError: #{e.message}"
+          server.close
           next
         rescue Terminate
           raise # should catch at outer scope
@@ -106,7 +107,14 @@ module DEBUGGER__
     def check_cookie c
       cookie = CONFIG[:cookie]
       if cookie && cookie != c
-        raise GreetingError, "Cookie mismatch (#{$2.inspect} was sent)"
+        raise GreetingError, "Cookie mismatch (#{c.inspect} was sent)"
+      end
+    end
+
+    # DAP and CDP greetings have no way to carry a cookie.
+    def reject_if_cookie_required protocol
+      if CONFIG[:cookie]
+        raise GreetingError, "#{protocol} connection is not allowed because a cookie is configured"
       end
     end
 
@@ -116,7 +124,8 @@ module DEBUGGER__
         @width = $1.to_i
         parse_option $~.post_match
       when /cookie:\s+(\S+)/
-        check_cookie $1 if $1 != '-'
+        @cookie_sent = true
+        check_cookie $1
         parse_option $~.post_match
       when /nonstop: (true|false)/
         @need_pause_at_first = false if $1 == 'true'
@@ -148,7 +157,9 @@ module DEBUGGER__
           @sock.puts msg = "out DEBUGGER: Incompatible version (server:#{VERSION} and client:#{$1})"
           raise GreetingError, msg
         end
+        @cookie_sent = false
         parse_option(params)
+        check_cookie nil unless @cookie_sent
 
         session_name = CONFIG[:session_name]
         session_name_str = ", session_name:#{session_name}" if session_name
@@ -157,6 +168,7 @@ module DEBUGGER__
         puts
 
       when /^Content-Length: (\d+)/
+        reject_if_cookie_required 'DAP'
         require_relative 'server_dap'
 
         raise unless @sock.read(2) == "\r\n"
@@ -168,6 +180,7 @@ module DEBUGGER__
       when /^GET\s\/json\sHTTP\/1.1/, /^GET\s\/json\/version\sHTTP\/1.1/, /^GET\s\/\w{8}-\w{4}-\w{4}-\w{4}-\w{12}\sHTTP\/1.1/
         # The reason for not using @uuid here is @uuid is nil if users run debugger without `--open=chrome`.
 
+        reject_if_cookie_required 'CDP'
         require_relative 'server_cdp'
 
         self.extend(UI_CDP)
