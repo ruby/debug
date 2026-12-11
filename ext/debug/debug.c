@@ -190,6 +190,15 @@ iseq_last_line(VALUE iseqw)
 
 #ifdef HAVE_RB_ISEQ
 void Init_iseq_collector(void);
+
+// Each wrapper of an ISeq is a separate object (capture_frames makes new
+// ones), so equal? cannot tell whether two of them wrap the same ISeq.
+static VALUE
+iseq_same_iseq_p(VALUE iseqw, VALUE other)
+{
+    if (!rb_obj_is_kind_of(other, rb_obj_class(iseqw))) return Qfalse;
+    return rb_iseqw_to_iseq(iseqw) == rb_iseqw_to_iseq(other) ? Qtrue : Qfalse;
+}
 #endif
 
 void
@@ -223,6 +232,7 @@ Init_debug(void)
 #endif
 
 #ifdef HAVE_RB_ISEQ
+    rb_define_method(rb_cISeq, "same_iseq?", iseq_same_iseq_p, 1);
     Init_iseq_collector();
 #endif
 }

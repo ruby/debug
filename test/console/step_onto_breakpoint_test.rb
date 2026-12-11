@@ -108,6 +108,36 @@ module DEBUGGER__
     end
   end
 
+  class StepOntoBreakpointInAnotherISeqTest < ConsoleTestCase
+    def program
+      <<~RUBY
+         1| def yield_it
+         2|   yield
+         3| end
+         4|
+         5| yield_it { :in_block }
+         6| :done
+      RUBY
+    end
+
+    # The breakpoint on line 5 is attached to the ISeq of the script, so the
+    # line event of the block on that line does not trigger it. A step into
+    # the block stops there, without evaluating the condition again.
+    def test_step_into_a_block_on_a_line_whose_breakpoint_is_outside_it
+      debug_code program do
+        type 'b 5 if: ($hits = ($hits || 0) + 1) > 1'
+        type 'b 2'
+        type 'c'
+        assert_line_num 2
+        type 's'
+        assert_line_num 5
+        type 'p $hits'
+        assert_line_text(/=> 1/)
+        type 'kill!'
+      end
+    end
+  end
+
   class StepOntoBreakpointForAnotherEventTest < ConsoleTestCase
     def program
       <<~RUBY
