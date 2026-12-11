@@ -109,3 +109,14 @@ An unknown DAP command raised in the socket reader, emitted `terminated`,
 and closed the client connection. It now returns a failed response on the
 same connection. The regression checks that the debuggee remains stopped at
 the original breakpoint until the client explicitly continues it.
+
+## Completion input
+
+`CompletionsArguments` defaults an omitted `line` to the first line.
+The previous implementation selected the last line and dropped trailing
+empty lines. Empty text and a cursor on a trailing empty line now return an
+empty target list. Invalid input or an unavailable frame returns an error,
+and the same connection can still request completions.
+
+Global completion without `frameId`, negotiated coordinate bases, and
+UTF-16 column conversion remain open.
