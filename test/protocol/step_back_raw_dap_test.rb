@@ -775,20 +775,8 @@ module DEBUGGER__
             type: "response",
             command: "variables",
             request_seq: 29,
-            success: true,
-            message: "Success",
-            body: {
-              variables: [
-                {
-                  name: "#class",
-                  value: "NilClass",
-                  type: "Class",
-                  variablesReference: 11,
-                  indexedVariables: 0,
-                  namedVariables: 2
-                }
-              ]
-            }
+            success: false,
+            message: "Failed"
           },
           {
             seq: 30,
@@ -896,7 +884,7 @@ module DEBUGGER__
                   namedVariables: /\d+/,
                   indexedVariables: 0,
                   expensive: false,
-                  variablesReference: 12
+                  variablesReference: 11
                 },
                 {
                   name: "Global variables",
@@ -913,7 +901,7 @@ module DEBUGGER__
             seq: 34,
             command: "variables",
             arguments: {
-              variablesReference: 12
+              variablesReference: 11
             },
             type: "request"
           },
@@ -930,7 +918,7 @@ module DEBUGGER__
                   name: "%self",
                   value: "Foo",
                   type: "Module",
-                  variablesReference: 13,
+                  variablesReference: 12,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -938,7 +926,7 @@ module DEBUGGER__
                   name: "bar",
                   value: "nil",
                   type: "NilClass",
-                  variablesReference: 14,
+                  variablesReference: 13,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 }

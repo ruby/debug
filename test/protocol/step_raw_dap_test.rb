@@ -686,99 +686,6 @@ module DEBUGGER__
           },
           {
             seq: 27,
-            command: "scopes",
-            arguments: {
-              frameId: 12
-            },
-            type: "request"
-          },
-          {
-            seq: 35,
-            type: "response",
-            command: "scopes",
-            request_seq: 27,
-            success: true,
-            message: "Success",
-            body: {
-              scopes: [
-                {
-                  name: "Local variables",
-                  presentationHint: "locals",
-                  namedVariables: /\d+/,
-                  indexedVariables: 0,
-                  expensive: false,
-                  variablesReference: 4
-                },
-                {
-                  name: "Global variables",
-                  presentationHint: "globals",
-                  variablesReference: 1,
-                  namedVariables: /\d+/,
-                  indexedVariables: 0,
-                  expensive: false
-                }
-              ]
-            }
-          },
-          {
-            seq: 28,
-            command: "threads",
-            type: "request"
-          },
-          {
-            seq: 36,
-            type: "response",
-            command: "threads",
-            request_seq: 28,
-            success: true,
-            message: "Success",
-            body: {
-              threads: [
-                {
-                  id: 1,
-                  name: /#1 .*/
-                }
-              ]
-            }
-          },
-          {
-            seq: 29,
-            command: "variables",
-            arguments: {
-              variablesReference: 4
-            },
-            type: "request"
-          },
-          {
-            seq: 37,
-            type: "response",
-            command: "variables",
-            request_seq: 29,
-            success: true,
-            message: "Success",
-            body: {
-              variables: [
-                {
-                  name: "%self",
-                  value: "Foo",
-                  type: "Module",
-                  variablesReference: 5,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "bar",
-                  value: "nil",
-                  type: "NilClass",
-                  variablesReference: 6,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                }
-              ]
-            }
-          },
-          {
-            seq: 30,
             command: "stackTrace",
             arguments: {
               threadId: 1,
@@ -791,7 +698,7 @@ module DEBUGGER__
             seq: 38,
             type: "response",
             command: "stackTrace",
-            request_seq: 30,
+            request_seq: 27,
             success: true,
             message: "Success",
             body: {
@@ -817,6 +724,99 @@ module DEBUGGER__
                     sourceReference: 0
                   },
                   id: 16
+                }
+              ]
+            }
+          },
+          {
+            seq: 28,
+            command: "scopes",
+            arguments: {
+              frameId: 15
+            },
+            type: "request"
+          },
+          {
+            seq: 35,
+            type: "response",
+            command: "scopes",
+            request_seq: 28,
+            success: true,
+            message: "Success",
+            body: {
+              scopes: [
+                {
+                  name: "Local variables",
+                  presentationHint: "locals",
+                  namedVariables: /\d+/,
+                  indexedVariables: 0,
+                  expensive: false,
+                  variablesReference: 4
+                },
+                {
+                  name: "Global variables",
+                  presentationHint: "globals",
+                  variablesReference: 1,
+                  namedVariables: /\d+/,
+                  indexedVariables: 0,
+                  expensive: false
+                }
+              ]
+            }
+          },
+          {
+            seq: 29,
+            command: "threads",
+            type: "request"
+          },
+          {
+            seq: 36,
+            type: "response",
+            command: "threads",
+            request_seq: 29,
+            success: true,
+            message: "Success",
+            body: {
+              threads: [
+                {
+                  id: 1,
+                  name: /#1 .*/
+                }
+              ]
+            }
+          },
+          {
+            seq: 30,
+            command: "variables",
+            arguments: {
+              variablesReference: 4
+            },
+            type: "request"
+          },
+          {
+            seq: 37,
+            type: "response",
+            command: "variables",
+            request_seq: 30,
+            success: true,
+            message: "Success",
+            body: {
+              variables: [
+                {
+                  name: "%self",
+                  value: "Foo",
+                  type: "Module",
+                  variablesReference: 5,
+                  indexedVariables: 0,
+                  namedVariables: /\d+/
+                },
+                {
+                  name: "bar",
+                  value: "nil",
+                  type: "NilClass",
+                  variablesReference: 6,
+                  indexedVariables: 0,
+                  namedVariables: /\d+/
                 }
               ]
             }

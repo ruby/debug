@@ -120,9 +120,13 @@ module DEBUGGER__
       @subsession_stack = []
       @subsession_id = 0
 
-      @frame_map = {} # for DAP: {id => [threadId, frame_depth]} and CDP: {id => frame_depth}
+      @frame_map = {} # for CDP: {id => frame_depth}
+      @dap_frame_map = {} # {id => [threadId, frame_depth]}
       @dap_frame_ids = {}
-      @var_map   = {1 => [:globals], } # {id => ...} for DAP
+      @next_dap_frame_id = 0
+      @dap_stop_variables = {1 => [:globals]}
+      @dap_evaluation_variables = {}
+      @next_dap_variable_id = 1
       @src_map   = {} # {id => src}
 
       @scr_id_map = {} # for CDP
@@ -310,8 +314,12 @@ module DEBUGGER__
         request_tc :continue
 
       when :suspend
-        @dap_frame_ids.clear
-        enter_subsession if ev_args.first != :replay
+        if ev_args.first == :replay
+          invalidate_dap_references
+        else
+          @dap_frame_ids.clear
+          enter_subsession
+        end
         output.each{|str| @ui.puts str} unless @ui.ignore_output_on_suspend?
 
         case ev_args.first
@@ -1730,12 +1738,19 @@ module DEBUGGER__
       @subsession_stack << true
     end
 
+    private def invalidate_dap_references
+      @dap_frame_ids.clear
+      @dap_frame_map.clear
+      @dap_stop_variables.replace(1 => [:globals])
+    end
+
     private def leave_subsession type
       raise '[BUG] leave_subsession: not entered' if @subsession_stack.empty?
       @subsession_stack.pop
 
       if @subsession_stack.empty?
         DEBUGGER__.debug{ "Leave subsession" }
+        invalidate_dap_references
         @process_group.unlock
         restart_all_threads
       else

@@ -661,8 +661,8 @@ module DEBUGGER__
         end
       when 'scopes'
         frame_id = req.dig('arguments', 'frameId')
-        if @frame_map[frame_id]
-          tid, fid = @frame_map[frame_id]
+        if @dap_frame_map[frame_id]
+          tid, fid = @dap_frame_map[frame_id]
           if tc = find_waiting_tc(tid)
             tc << [:dap, :scopes, req, fid]
           else
@@ -682,7 +682,7 @@ module DEBUGGER__
         end
 
         varid = req.dig('arguments', 'variablesReference')
-        if ref = @var_map[varid]
+        if ref = @dap_stop_variables[varid] || @dap_evaluation_variables[varid]
           case ref[0]
           when :globals
             vars = UI_DAP.map_named_page(safe_global_variables.sort, arguments) do |name|
@@ -706,7 +706,7 @@ module DEBUGGER__
 
           when :scope
             frame_id = ref[1]
-            tid, fid = @frame_map[frame_id]
+            tid, fid = @dap_frame_map[frame_id]
 
             if tc = find_waiting_tc(tid)
               tc << [:dap, :scope, req, fid]
@@ -715,10 +715,10 @@ module DEBUGGER__
             end
 
           when :variable
-            tid, vid = ref[1], ref[2]
+            tid, object = ref[1], ref[2]
 
             if tc = find_waiting_tc(tid)
-              tc << [:dap, :variable, req, vid]
+              tc << [:dap, :variable, req, object]
             else
               fail_response req
             end
@@ -731,7 +731,7 @@ module DEBUGGER__
       when 'evaluate'
         arguments = req.fetch('arguments')
         if arguments.key?('frameId')
-          tid, fid = @frame_map[arguments['frameId']]
+          tid, fid = @dap_frame_map[arguments['frameId']]
           unless tc = find_waiting_tc(tid)
             return fail_response req, message: 'Invalid or unavailable frameId'
           end
@@ -754,7 +754,7 @@ module DEBUGGER__
         end
 
         if arguments.key?('frameId')
-          tid, fid = @frame_map[arguments['frameId']]
+          tid, fid = @dap_frame_map[arguments['frameId']]
           unless tc = find_waiting_tc(tid)
             return fail_response req, message: 'Invalid or unavailable frameId'
           end
@@ -826,8 +826,8 @@ module DEBUGGER__
         result[:stackFrames].each{|fi|
           frame = [tid, fi[:id]]
           fi[:id] = @dap_frame_ids[frame] ||= begin
-            id = @frame_map.size + 1
-            @frame_map[id] = frame
+            id = @next_dap_frame_id += 1
+            @dap_frame_map[id] = frame
             id
           end
           if fi[:source]
@@ -844,9 +844,9 @@ module DEBUGGER__
       when :scopes
         frame_id = req.dig('arguments', 'frameId')
         local_scope = result[:scopes].first
-        local_scope[:variablesReference] = id = @var_map.size + 1
+        local_scope[:variablesReference] = id = (@next_dap_variable_id += 1)
 
-        @var_map[id] = [:scope, frame_id]
+        @dap_stop_variables[id] = [:scope, frame_id]
         @ui.respond req, result
       when :scope
         tid = result.delete :tid
@@ -854,7 +854,9 @@ module DEBUGGER__
         @ui.respond req, result
       when :variable
         tid = result.delete :tid
-        register_vars result[:variables], tid
+        parent_id = req.dig('arguments', 'variablesReference')
+        references = @dap_evaluation_variables if @dap_evaluation_variables.key?(parent_id)
+        register_vars result[:variables], tid, references || @dap_stop_variables
         @ui.respond req, result
       when :evaluate
         stop_all_threads
@@ -863,7 +865,7 @@ module DEBUGGER__
           @ui.respond req, success: false, message: message
         else
           tid = result.delete :tid
-          register_var result, tid
+          register_var result, tid, @dap_evaluation_variables
           @ui.respond req, result
         end
       when :completions
@@ -877,18 +879,19 @@ module DEBUGGER__
       end
     end
 
-    def register_var v, tid
-      if (tl_vid = v[:variablesReference]) > 0
-        vid = @var_map.size + 1
-        @var_map[vid] = [:variable, tid, tl_vid]
+    def register_var v, tid, references
+      if v.key?(:dap_object)
+        object = v.delete(:dap_object)
+        vid = @next_dap_variable_id += 1
+        references[vid] = [:variable, tid, object]
         v[:variablesReference] = vid
       end
     end
 
-    def register_vars vars, tid
+    def register_vars vars, tid, references = @dap_stop_variables
       raise tid.inspect unless tid.kind_of?(Integer)
       vars.each{|v|
-        register_var v, tid
+        register_var v, tid, references
       }
     end
   end
@@ -993,17 +996,16 @@ module DEBUGGER__
 
         event! :protocol_result, :scope, req, variables: vars, tid: self.id
       when :variable
-        vid = args.shift
-        obj = @var_map[vid]
+        obj = args.shift
         arguments = req.fetch('arguments')
         if Array === obj
           vars = array_variables(obj, arguments)
-        elsif @var_map.key?(vid)
+        else
           vars = UI_DAP.map_named_page(enum_for(:each_named_child, obj), arguments) do |name, value|
             variable(name, value)
           end
         end
-        event! :protocol_result, :variable, req, variables: (vars || []), tid: self.id
+        event! :protocol_result, :variable, req, variables: vars, tid: self.id
 
       when :evaluate
         fid, expr, context = args
@@ -1186,9 +1188,10 @@ module DEBUGGER__
     end
 
     def variable name, obj
-      if NaiveString === obj
+      synthetic = NaiveString === obj
+      if synthetic
         str = obj.str.dump
-        vid = indexedVariables = namedVariables = 0
+        indexedVariables = namedVariables = 0
       else
         str = value_inspect(obj)
         indexedVariables = Array === obj ? obj.size : 0
@@ -1201,26 +1204,15 @@ module DEBUGGER__
                                  else 0
                                  end
         namedVariables = 1 + type_specific_children + M_INSTANCE_VARIABLES.bind_call(obj).size # #class
-        vid = @var_map.size + 1
-        @var_map[vid] = obj
       end
 
-      if name
-        { name: name,
-          value: str,
-          type: type_name(obj),
-          variablesReference: vid,
-          indexedVariables: indexedVariables,
-          namedVariables: namedVariables,
-        }
-      else
-        { result: str,
-          type: type_name(obj),
-          variablesReference: vid,
-          indexedVariables: indexedVariables,
-          namedVariables: namedVariables,
-        }
-      end
+      result = name ? {name: name, value: str} : {result: str}
+      result[:type] = type_name(obj)
+      result[:variablesReference] = 0
+      result[:indexedVariables] = indexedVariables
+      result[:namedVariables] = namedVariables
+      result[:dap_object] = obj unless synthetic
+      result
     end
   end
 end

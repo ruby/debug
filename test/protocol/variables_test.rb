@@ -161,12 +161,45 @@ module DEBUGGER__
       end
     end
 
+    def test_frame_and_variable_references_expire_after_continue
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 2
+        req_add_breakpoint 12
+        req_continue
+
+        old_frame = top_frame_id
+        old_scope = scopes.first.fetch(:variablesReference)
+        old_hash = variables(old_scope).find { |variable| variable[:name] == 'hash' }.fetch(:variablesReference)
+        assert_includes variables(old_hash).map { |variable| variable[:name] }, ':a'
+        evaluated = send_dap_request 'evaluate', expression: '[[42]]'
+        evaluation_ref = evaluated.dig(:body, :variablesReference)
+        nested_ref = variables(evaluation_ref, filter: 'indexed').first.fetch(:variablesReference)
+
+        req_continue
+        assert_not_equal old_frame, top_frame_id
+        new_scope = scopes.first.fetch(:variablesReference)
+        [old_scope, old_hash].each do |reference|
+          response = send_custom_dap_request 'variables', variablesReference: reference
+          assert_equal false, response.fetch(:success)
+        end
+        response = send_custom_dap_request 'scopes', frameId: old_frame
+        assert_equal false, response.fetch(:success)
+        assert_includes variables(new_scope).map { |variable| variable[:name] }, 'hash'
+        assert_equal '42', variables(nested_ref, filter: 'indexed').first.fetch(:value)
+
+        req_terminate_debuggee
+      end
+    end
+
     private
 
     def scopes
+      send_dap_request('scopes', frameId: top_frame_id).fetch(:body).fetch(:scopes)
+    end
+
+    def top_frame_id
       stack = send_dap_request 'stackTrace', threadId: 1
-      frame = stack.dig(:body, :stackFrames, 0, :id)
-      send_dap_request('scopes', frameId: frame).fetch(:body).fetch(:scopes)
+      stack.dig(:body, :stackFrames, 0, :id)
     end
 
     def variables(reference, **arguments)
