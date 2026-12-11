@@ -147,6 +147,7 @@ module DEBUGGER__
 
       show_protocol :>, bytes
       req = JSON.load(bytes)
+      @dap_vscode_client = req.dig('arguments', 'clientID') == 'vscode'
 
       # capability
       send_response(req,
@@ -541,6 +542,10 @@ module DEBUGGER__
     ## called by the SESSION thread
 
     def respond req, res
+      if @dap_vscode_client && req['command'] == 'completions'
+        # The VS Code Debug Console treats start as a zero-based text offset.
+        res[:targets]&.each { |target| target[:start] -= 1 }
+      end
       send_response(req, **res)
     end
 

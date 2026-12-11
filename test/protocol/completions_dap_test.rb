@@ -8,12 +8,13 @@ module DEBUGGER__
       1| dap_first = 1
       2| dap_last = 2
       3| receiver = 'example'
-      4| __LINE__
+      4| empty_hash = {}
+      5| __LINE__
     RUBY
 
     def test_completion_lines_and_empty_input
       run_protocol_scenario PROGRAM, cdp: false do
-        req_add_breakpoint 4
+        req_add_breakpoint 5
         req_continue
 
         stack = send_dap_request 'stackTrace', threadId: 1
@@ -29,7 +30,7 @@ module DEBUGGER__
 
     def test_invalid_completion_input_leaves_session_usable
       run_protocol_scenario PROGRAM, cdp: false do
-        req_add_breakpoint 4
+        req_add_breakpoint 5
         req_continue
 
         stack = send_dap_request 'stackTrace', threadId: 1
@@ -51,14 +52,16 @@ module DEBUGGER__
     end
 
     def test_completion_replaces_the_typed_prefix
+      @dap_client_id = 'completion-test'
       run_protocol_scenario PROGRAM, cdp: false do
-        req_add_breakpoint 4
+        req_add_breakpoint 5
         req_continue
 
         stack = send_dap_request 'stackTrace', threadId: 1
         frame = stack.dig(:body, :stackFrames, 0, :id)
         [
           ['dap', 4, 1, 'dap_first', 1, 3, 'dap_first'],
+          ['empty_h', 8, 1, 'empty_hash', 1, 7, 'empty_hash'],
           ['dap + 1', 4, 1, 'dap_first', 1, 3, 'dap_first + 1'],
           ['receiver.up', 12, 1, 'receiver.upcase', 10, 2, 'receiver.upcase'],
           ["dap_l\ndap", 4, 2, 'dap_first', 7, 3, "dap_l\ndap_first"],
@@ -77,6 +80,32 @@ module DEBUGGER__
 
         req_terminate_debuggee
       end
+    end
+
+    def test_vscode_completion_replaces_the_entire_typed_prefix
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 5
+        req_continue
+
+        stack = send_dap_request 'stackTrace', threadId: 1
+        frame = stack.dig(:body, :stackFrames, 0, :id)
+        target = completion_targets(frame, text: 'empty_h', column: 8).find { |item| item[:label] == 'empty_hash' }
+        assert_not_nil target
+        assert_equal [0, 7, 'empty_hash'], target.values_at(:start, :length, :text)
+
+        targets = completion_targets(frame, text: 'dap', column: 4)
+        %w[dap_first dap_last].each do |label|
+          target = targets.find { |item| item[:label] == label }
+          assert_not_nil target, label
+          assert_equal [0, 3, label], target.values_at(:start, :length, :text)
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
+    def attach_to_dap_server
+      super(client_id: @dap_client_id)
     end
 
     private
