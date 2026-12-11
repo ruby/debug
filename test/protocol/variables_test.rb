@@ -70,6 +70,71 @@ module DEBUGGER__
     end
   end
 
+  class DAPNamedVariablesTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+      1| hash = {a: 1}
+      2| empty_hash = {}
+      3| string = 'abc'
+      4| long_string = 'x' * 400
+      5| struct = Struct.new(:value).new(1)
+      6| klass = String
+      7| range = 1..3
+      8| object = Object.new
+      9| object.instance_variable_set(:@value, 1)
+     10| falsy = false
+     11| nothing = nil
+     12| __LINE__
+    RUBY
+
+    def test_named_counts_match_returned_children
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 12
+        req_continue
+
+        locals_scope = scopes.find { |scope| scope[:presentationHint] == 'locals' }
+        locals = variables(locals_scope.fetch(:variablesReference))
+        by_name = locals.to_h { |variable| [variable.fetch(:name), variable] }
+        {
+          'hash' => %w[#class :a],
+          'empty_hash' => %w[#class],
+          'string' => %w[#class #length #encoding],
+          'long_string' => %w[#class #length #encoding #dump],
+          'struct' => %w[#class value],
+          'klass' => %w[#class %ancestors],
+          'range' => %w[#class #begin #end],
+          'object' => %w[#class @value],
+          'falsy' => %w[#class],
+          'nothing' => %w[#class],
+        }.each do |name, expected|
+          parent = by_name.fetch(name)
+          assert_equal expected.size, parent.fetch(:namedVariables), name
+          children = variables(parent.fetch(:variablesReference), filter: 'named')
+          assert_equal expected, children.map { |child| child.fetch(:name) }, name
+          if name == 'long_string'
+            assert_equal 0, children.last.fetch(:variablesReference)
+            assert_equal 0, children.last.fetch(:namedVariables)
+          end
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
+    private
+
+    def scopes
+      stack = send_dap_request 'stackTrace', threadId: 1
+      frame = stack.dig(:body, :stackFrames, 0, :id)
+      send_dap_request('scopes', frameId: frame).fetch(:body).fetch(:scopes)
+    end
+
+    def variables(reference, **arguments)
+      response = send_dap_request 'variables', variablesReference: reference, **arguments
+      assert_equal true, response.fetch(:success)
+      response.fetch(:body).fetch(:variables)
+    end
+  end
+
   class DAPGlobalVariablesTest < ProtocolTestCase
     PROGRAM = <<~RUBY
       1| $a = 1

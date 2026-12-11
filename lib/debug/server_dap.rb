@@ -921,7 +921,7 @@ module DEBUGGER__
         obj = @var_map[vid]
         if Array === obj
           vars = array_variables(obj, req.fetch('arguments'))
-        elsif obj && req.dig('arguments', 'filter') != 'indexed'
+        elsif @var_map.key?(vid) && req.dig('arguments', 'filter') != 'indexed'
           vars = []
 
           case obj
@@ -1106,21 +1106,24 @@ module DEBUGGER__
       end
     end
 
-    def variable_ name, obj, indexedVariables: 0, namedVariables: 0
-      if indexedVariables > 0 || namedVariables > 0
-        vid = @var_map.size + 1
-        @var_map[vid] = obj
-      else
-        vid = 0
-      end
-
-      namedVariables += M_INSTANCE_VARIABLES.bind_call(obj).size
-
+    def variable name, obj
       if NaiveString === obj
         str = obj.str.dump
         vid = indexedVariables = namedVariables = 0
       else
         str = value_inspect(obj)
+        indexedVariables = Array === obj ? obj.size : 0
+        type_specific_children = case obj
+                                 when Hash then obj.size
+                                 when Struct then obj.members.size
+                                 when String then str.end_with?('...') ? 3 : 2
+                                 when Class, Module then 1
+                                 when Range then 2
+                                 else 0
+                                 end
+        namedVariables = 1 + type_specific_children + M_INSTANCE_VARIABLES.bind_call(obj).size # #class
+        vid = @var_map.size + 1
+        @var_map[vid] = obj
       end
 
       if name
@@ -1138,25 +1141,6 @@ module DEBUGGER__
           indexedVariables: indexedVariables,
           namedVariables: namedVariables,
         }
-      end
-    end
-
-    def variable name, obj
-      case obj
-      when Array
-        variable_ name, obj, indexedVariables: obj.size, namedVariables: 1 # #class
-      when Hash
-        variable_ name, obj, namedVariables: obj.size
-      when String
-        variable_ name, obj, namedVariables: 3 # #length, #encoding, #to_str
-      when Struct
-        variable_ name, obj, namedVariables: obj.size
-      when Class, Module
-        variable_ name, obj, namedVariables: 1 # %ancestors (#ancestors without self)
-      when Range
-        variable_ name, obj, namedVariables: 2 # #begin, #end
-      else
-        variable_ name, obj, namedVariables: 1 # #class
       end
     end
   end
