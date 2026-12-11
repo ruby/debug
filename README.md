@@ -441,6 +441,19 @@ If your application is running on a SSH remote host, please try:
 
 Note that you can attach with `rdbg --attach` and continue REPL debugging.
 
+#### Exception breakpoints via DAP
+
+Besides the `any` and `RuntimeError` exception filters, DAP clients can catch specific exception classes (and their subclasses) with the `exceptionOptions` argument of the `setExceptionBreakpoints` request. Only this subset is supported; other forms are reported as unverified.
+
+* `path` must have exactly one segment, whose `names` are exception class names. `negate` is not supported.
+* `breakMode` must be `always`: the debugger stops where the exception is raised. `never`, `unhandled` and `userUnhandled` are not supported.
+
+```json
+{ "filters": [], "exceptionOptions": [{ "path": [{ "names": ["MyError"] }], "breakMode": "always" }] }
+```
+
+VSCode does not send `exceptionOptions`.
+
 #### Chrome DevTool integration
 
 Using `rdbg --open=chrome` will show the following message:

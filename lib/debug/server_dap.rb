@@ -301,6 +301,31 @@ module DEBUGGER__
       send_event :terminated unless @sock.closed?
     end
 
+    # Supports a subset of DAP's ExceptionOptions: a path of exactly one
+    # segment whose names are exception class names, with breakMode "always".
+    # Other forms are reported as unverified and register nothing.
+    def process_exception_option opt
+      path = opt['path']
+      mode = opt['breakMode']
+
+      if path.nil? || path.size != 1
+        { verified: false, message: 'only a path of exactly one segment (exception class names) is supported' }
+      elsif path[0]['negate']
+        { verified: false, message: 'negated exception path segments are not supported' }
+      elsif (names = path[0]['names'] || []).empty?
+        { verified: false, message: 'no exception class name given' }
+      elsif mode != 'always'
+        # Ruby cannot tell at raise time whether the exception will be rescued.
+        { verified: false, message: "breakMode #{mode.inspect} is not supported (only \"always\")" }
+      else
+        bps = names.map{|name|
+          @exception_option_names << name
+          SESSION.add_catch_breakpoint name
+        }
+        { verified: true, message: bps.map(&:inspect).join(', ') }
+      end
+    end
+
     def process_request req
       raise "not a request: #{req.inspect}" unless req['type'] == 'request'
       args = req.dig('arguments')
@@ -375,50 +400,28 @@ module DEBUGGER__
             else
               nil
             end
-            {
-              verified: !bp.nil?,
-              message: bp.inspect,
-            }
+          {
+            verified: !bp.nil?,
+            message: bp.inspect,
           }
+        }
 
-        # Catch breakpoints from exceptionOptions are registered under
-        # arbitrary class names, so previously registered names have to be
-        # remembered to make setExceptionBreakpoints replace (not accumulate)
-        # exception breakpoints, as the DAP spec requires.
+        # exceptionOptions registers catch breakpoints under arbitrary class
+        # names; remember them so that the next request replaces them.
         @exception_option_names ||= []
         SESSION.clear_catch_breakpoints 'Exception', 'RuntimeError', *@exception_option_names
         @exception_option_names = []
 
-          filters = args.fetch('filters').map {|filter_id|
-            process_filter.call(filter_id)
-          }
+        filters = args.fetch('filters').map {|filter_id|
+          process_filter.call(filter_id)
+        }
 
-          filters += args.fetch('filterOptions', {}).map{|bp_info|
+        filters += args.fetch('filterOptions', {}).map{|bp_info|
           process_filter.call(bp_info['filterId'], bp_info['condition'])
         }
 
-        # DAP standard `exceptionOptions` (capability: supportsExceptionOptions).
-        # Each ExceptionOptions names specific exception classes via
-        # ExceptionPathSegment; matching uses the same ancestor class-name
-        # match as the console `catch` command, so subclasses are caught too.
         filters += args.fetch('exceptionOptions', []).map{|opt|
-          names = opt.fetch('path', []).flat_map{|seg| seg['names'] || []}
-
-          if opt.fetch('path', []).any?{|seg| seg['negate']}
-            { verified: false, message: 'negated exception path segments are not supported' }
-          elsif names.empty?
-            { verified: false, message: 'no exception class name given' }
-          elsif opt['breakMode'] == 'never'
-            { verified: true }
-          else
-            # Ruby's catch breakpoints fire when the exception is raised, so
-            # 'always', 'unhandled' and 'userUnhandled' all break at raise.
-            bps = names.map{|name|
-              @exception_option_names << name
-              SESSION.add_catch_breakpoint name
-            }
-            { verified: true, message: bps.map(&:inspect).join(', ') }
-          end
+          process_exception_option opt
         }
 
         send_response req, breakpoints: filters
