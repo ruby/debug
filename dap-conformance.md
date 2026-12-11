@@ -123,3 +123,7 @@ suggestion replaces that prefix and preserves a method receiver and the text
 after the cursor. The regression applies the returned edits to ASCII,
 multiline, and non-BMP input. Global completion without `frameId` and
 negotiated coordinate bases remain open.
+
+For clients identifying themselves as VS Code, the adapter sends the
+completion start offset in the zero-based form used by the Debug Console.
+The same completion request is tested for both coordinate conventions.
