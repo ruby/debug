@@ -135,3 +135,15 @@ frame, or variable. Reading another thread's stack, scopes, variables, or
 completions preserves the active thread. Evaluation selects the requested
 thread before releasing the others for normal debugger evaluation.
 The regression stops in the main thread and inspects the worker through DAP.
+
+## Thread routing for stepping
+
+`next`, `stepIn`, `stepOut`, and `stepBack` use the waiting thread
+specified by `threadId`. An unavailable thread receives an error before
+execution changes. Forward steps use the existing all-stop stepping
+mechanism. Step back acknowledges a successful request before the replay
+stop. The regression steps a worker from a breakpoint in the main thread
+and checks the reported stop thread.
+
+Continue still resumes the whole process, and pause still uses the
+process-wide interrupt. Their handling of invalid IDs remains open.
