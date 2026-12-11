@@ -289,7 +289,8 @@ module DEBUGGER__
         return
       end
 
-      @tc = tc
+      # A protocol query may have been sent to a different stopped thread.
+      @tc = tc unless ev == :protocol_result
 
       case ev
       when :init
