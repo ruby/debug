@@ -85,3 +85,9 @@ An indexed filter returns an empty list for these named-only containers.
 Local scope metadata counts the same entries as the expansion, including
 `%self` when present. The regression test compares whole lists with pages
 from a Hash and both scopes.
+
+## Invalid variable references
+
+The existing error path rejects zero and unknown `variablesReference` values.
+The regression test checks that a valid request can still retrieve locals in
+the same stop after those errors. Reference expiry across stops remains open.

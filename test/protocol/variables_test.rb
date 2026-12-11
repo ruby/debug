@@ -142,6 +142,25 @@ module DEBUGGER__
       end
     end
 
+    def test_invalid_variable_references_leave_session_usable
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 12
+        req_continue
+
+        locals_scope = scopes.first
+        [0, 2**31 - 1].each do |reference|
+          response = send_custom_dap_request 'variables', variablesReference: reference
+          assert_equal 'variables', response.fetch(:command)
+          assert_equal false, response.fetch(:success)
+        end
+
+        locals = variables(locals_scope.fetch(:variablesReference))
+        assert_includes locals.map { |variable| variable.fetch(:name) }, 'hash'
+
+        req_terminate_debuggee
+      end
+    end
+
     private
 
     def scopes
