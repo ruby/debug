@@ -118,5 +118,8 @@ empty lines. Empty text and a cursor on a trailing empty line now return an
 empty target list. Invalid input or an unavailable frame returns an error,
 and the same connection can still request completions.
 
-Global completion without `frameId`, negotiated coordinate bases, and
-UTF-16 column conversion remain open.
+Completion items now carry the UTF-16 span of the typed prefix. Applying a
+suggestion replaces that prefix and preserves a method receiver and the text
+after the cursor. The regression applies the returned edits to ASCII,
+multiline, and non-BMP input. Global completion without `frameId` and
+negotiated coordinate bases remain open.

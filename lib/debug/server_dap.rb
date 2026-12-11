@@ -734,9 +734,13 @@ module DEBUGGER__
         lines = text.empty? ? [''] : text.split("\n", -1)
         return fail_response req, message: 'Completion line is outside text' if line > lines.size
 
-        line_text = lines[line - 1]
-        prefix_length = [column - 1, line_text.length].min
-        request_tc [:dap, :completions, req, fid, line_text[0, prefix_length]]
+        line_text = lines[line - 1].encode(Encoding::UTF_16LE)
+        column_offset = [column - 1, line_text.bytesize / 2].min
+        prefix = line_text.byteslice(0, column_offset * 2)
+        return fail_response req, message: 'Completion column splits a UTF-16 character' unless prefix.valid_encoding?
+
+        line_offset = lines.take(line - 1).sum { |previous| previous.encode(Encoding::UTF_16LE).bytesize / 2 + 1 }
+        request_tc [:dap, :completions, req, fid, prefix.encode(Encoding::UTF_8), line_offset + column_offset]
       else
         if respond_to? mid = "custom_dap_request_#{req['command']}"
           __send__ mid, req
@@ -992,10 +996,10 @@ module DEBUGGER__
         event! :protocol_result, :evaluate, req, message: message, tid: self.id, **evaluate_result(result)
 
       when :completions
-        fid, text = args
+        fid, text, cursor_offset = args
         frame = get_frame(fid)
 
-        if (b = frame&.binding) && word = text&.split(/[\s\{]/)&.last
+        if (b = frame&.binding) && word = text[/[^\s{]+\z/]
           words = IRB::InputCompletor::retrieve_completion_data(word, bind: b).compact
         end
 
@@ -1014,10 +1018,15 @@ module DEBUGGER__
           rescue NameError
           end
 
+          receiver_prefix = phrase.delete_suffix(w)
+          replacement = word.delete_prefix(receiver_prefix)
+          length = replacement.encode(Encoding::UTF_16LE).bytesize / 2
           {
             label: phrase,
-            text: w,
+            text: word.start_with?(receiver_prefix) ? w : phrase,
             detail: detail,
+            start: cursor_offset - length + 1,
+            length: length,
           }
         }
 
