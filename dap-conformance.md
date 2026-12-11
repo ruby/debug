@@ -91,3 +91,14 @@ from a Hash and both scopes.
 The existing error path rejects zero and unknown `variablesReference` values.
 The regression test checks that a valid request can still retrieve locals in
 the same stop after those errors. Reference expiry across stops remains open.
+
+## Evaluate arguments
+
+Omitting `frameId` previously returned an error. The request now evaluates
+with Ruby's top-level binding, as required by the global-scope default in
+`EvaluateArguments`. Omitting `context` uses normal evaluation, as does
+the `variables` context. An invalid frame ID or a missing or non-string
+expression returns a failed response.
+The regression test compares top-level evaluation with evaluation of a method
+local and checks the existing hover behavior. Clipboard support and routing to
+frames owned by another thread remain open.

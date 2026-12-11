@@ -507,7 +507,11 @@ module DEBUGGER__
         }
 
       when 'evaluate'
-        expr = req.dig('arguments', 'expression')
+        expr = args['expression'] if Hash === args
+        unless String === expr
+          return send_response req, success: false, message: 'evaluate requires an expression string'
+        end
+
         if /\A\s*,(.+)\z/ =~ expr
           dbg_expr = $1.strip
           dbg_expr.split(';;') { |cmd| @q_msg << cmd }
@@ -692,22 +696,14 @@ module DEBUGGER__
           fail_response req
         end
       when 'evaluate'
-        frame_id = req.dig('arguments', 'frameId')
-        context = req.dig('arguments', 'context')
-
-        if @frame_map[frame_id]
-          tid, fid = @frame_map[frame_id]
-          expr = req.dig('arguments', 'expression')
-
-          if find_waiting_tc(tid)
-            restart_all_threads
-            request_tc [:dap, :evaluate, req, fid, expr, context]
-          else
-            fail_response req
+        arguments = req.fetch('arguments')
+        if arguments.key?('frameId')
+          tid, fid = @frame_map[arguments['frameId']]
+          unless tid && find_waiting_tc(tid)
+            return fail_response req, message: 'Invalid or unavailable frameId'
           end
-        else
-          fail_response req, result: "can't evaluate"
         end
+        request_tc_with_restarted_threads [:dap, :evaluate, req, fid, arguments['expression'], arguments['context']]
       when 'source'
         ref = req.dig('arguments', 'sourceReference')
         if src = @src_map[ref]
@@ -931,16 +927,17 @@ module DEBUGGER__
 
       when :evaluate
         fid, expr, context = args
-        frame = get_frame(fid)
+        frame = get_frame(fid) unless fid.nil?
+        b = fid.nil? ? TOPLEVEL_BINDING : frame&.eval_binding
         message = nil
 
-        if frame && (b = frame.eval_binding)
+        if b
           special_local_variables frame do |name, var|
             b.local_variable_set(name, var) if /\%/ !~ name
           end
 
           case context
-          when 'repl', 'watch'
+          when nil, 'repl', 'watch', 'variables'
             result = dap_eval b, expr, context, prompt: '(DEBUG CONSOLE)'
           when 'hover'
             case expr
@@ -979,7 +976,7 @@ module DEBUGGER__
             message = "Error: unknown context: #{context}"
           end
         else
-          result = 'Error: Can not evaluate on this frame'
+          message = 'Error: Can not evaluate on this frame'
         end
 
         event! :protocol_result, :evaluate, req, message: message, tid: self.id, **evaluate_result(result)
