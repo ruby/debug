@@ -438,7 +438,14 @@ module DEBUGGER__
 
       when 'disconnect'
         args = {} if args.nil?
+        unless Hash === args
+          return send_response req, success: false, message: 'disconnect arguments must be an object'
+        end
+
         terminate = args.fetch("terminateDebuggee", false)
+        unless terminate == true || terminate == false
+          return send_response req, success: false, message: 'terminateDebuggee must be a boolean'
+        end
 
         SESSION.clear_all_breakpoints
         send_response req

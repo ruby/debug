@@ -161,3 +161,8 @@ subsession, so it cannot resume a later subsession.
 checks that the adapter acknowledges it and that an attached debuggee
 resumes and finishes. Default termination after `launch` is tracked
 separately because it changes the debuggee lifecycle.
+
+A malformed argument object or a non-boolean `terminateDebuggee` returns
+an error before changing breakpoints or execution. A second regression
+continues to an existing breakpoint after these errors on the same
+connection.

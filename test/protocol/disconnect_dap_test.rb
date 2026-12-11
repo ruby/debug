@@ -51,6 +51,28 @@ module DEBUGGER__
       end
     end
 
+    def test_invalid_disconnect_keeps_the_debuggee_and_breakpoints
+      run_protocol_scenario "1| value = 1\n2| puts value\n", cdp: false do
+        req_add_breakpoint 2
+
+        [
+          [{ terminateDebuggee: 'false' }, /terminateDebuggee/],
+          [{ terminateDebuggee: nil }, /terminateDebuggee/],
+          ['invalid argument object', /arguments/],
+        ].each do |arguments, message|
+          send type: 'request', command: 'disconnect', arguments: arguments
+          response = find_crt_dap_response
+          assert_equal false, response.fetch(:success)
+          assert_match message, response.fetch(:message)
+        end
+
+        stop = req_continue
+        assert_equal 'breakpoint', stop.dig(:body, :reason)
+        assert_line_num 2
+        req_terminate_debuggee
+      end
+    end
+
     private
 
     def suspend_debugee
