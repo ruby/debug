@@ -28,8 +28,9 @@ frame. The 1,000-frame fallback was identified in source inspection. The raw
 step-back test also checks ID reuse at the same stop and new IDs after the
 replay position changes.
 
-`supportsDelayedStackTraceLoading` is pending verification with multiple
-threads and a client that uses the capability.
+The adapter advertises `supportsDelayedStackTraceLoading`. The worker-thread
+regression reconstructs each thread's full stack from an initial one-frame
+page and a request for the rest, including stable frame IDs and `totalFrames`.
 
 ### Schema coverage
 
@@ -96,7 +97,16 @@ from a Hash and both scopes.
 
 The existing error path rejects zero and unknown `variablesReference` values.
 The regression test checks that a valid request can still retrieve locals in
-the same stop after those errors. Reference expiry across stops remains open.
+the same stop after those errors. Resuming execution or changing the replay
+position invalidates frame IDs, local scope references, and references to
+objects reached through the local scope. Evaluation results and their children remain
+available for later inspection. New IDs increase monotonically so an expired
+ID cannot resolve to another object or frame. The fixed global scope refers
+to the current global namespace. Starting a new debuggee process creates a
+new session with new reference tables. `threadId` continues to identify a
+managed thread across stops.
+
+See [DAP's lifetime of object references](https://microsoft.github.io/debug-adapter-protocol/overview#lifetime-of-objects-references).
 
 ## Evaluate arguments
 
@@ -106,8 +116,8 @@ with Ruby's top-level binding, as required by the global-scope default in
 the `variables` context. An invalid frame ID or a missing or non-string
 expression returns a failed response.
 The regression test compares top-level evaluation with evaluation of a method
-local and checks the existing hover behavior. Clipboard support and routing to
-frames owned by another thread remain open.
+local and checks the existing hover behavior. Cross-thread evaluation is
+covered in [the thread routing tests](test/protocol/threads_test.rb).
 
 ## Unsupported requests
 
@@ -187,7 +197,9 @@ offset remains zero-based.
 
 The regressions verify the actual breakpoint location by evaluating a local
 at the stop, and compare the returned coordinates and completion edits.
-The remaining client capabilities are pending.
+With `supportsVariableType` omitted or false, the adapter omits `type` from
+variable and evaluation replies. Clients can still expand objects without
+variable paging, and explicit paging uses the same behavior as before.
 
 ## Path format negotiation
 
@@ -195,3 +207,35 @@ The remaining client capabilities are pending.
 another unsupported format now receive an error before the adapter
 announces `initialized`. The transport closes after the failed handshake,
 and the debuggee remains available for a new connection using native paths.
+
+## Phase 1 follow-up decisions
+
+- Function breakpoints are unadvertised until the adapter can install and
+  replace them. Requests from clients that still send them receive the normal
+  unsupported-request error. The raw boot fixture proceeds through the rest
+  of configuration after the error, and the scenario harness also boots
+  without issuing the request.
+- Malformed exception breakpoint options fail before the adapter clears
+  existing catch breakpoints. The regression resumes after the rejected
+  request and reaches the previously registered exception breakpoint.
+- Keep `supportsStepBack` advertised to preserve the existing Step Back UI.
+  The recorder walks saved line frames and tracks an index into the log. A
+  reverse continue needs a rule for finding eligible stops in the history,
+  including conditional breakpoints and exceptions. The request remains an
+  explicit error until that rule is implemented.
+- Keep returning inspected Ruby exceptions from evaluation until Debug
+  Console and Watch rendering have been checked with an error response.
+  Clipboard evaluation remains unadvertised and returns an error. Decide the
+  clipboard output format and truncation policy before advertising it.
+- Keep the observed disconnect default of allowing both launch and attach
+  debuggees to finish. Launch configures an already started process. Follow up
+  on how process ownership and VS Code Stop should determine the default.
+  `suspendDebuggee` is unadvertised. Keeping a process suspended without a
+  client needs a reconnect and ownership policy.
+- DAP exception replacement and CUI `catch` use the same breakpoint table,
+  keyed by exception name. Replacement can remove an overlapping CUI catch
+  breakpoint. Track ownership together with disconnect cleanup, which also
+  clears entries from the shared table.
+- The checked-in `ErrorResponse` schema requires a body even though its
+  description makes structured error details optional. Reconcile the schema
+  and client expectations before changing the existing error envelope.
