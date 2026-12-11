@@ -127,7 +127,11 @@ and the same connection can still request completions.
 Completion items now carry the UTF-16 span of the typed prefix. Applying a
 suggestion replaces that prefix and preserves a method receiver and the text
 after the cursor. The regression applies the returned edits to ASCII,
-multiline, and non-BMP input. Global completion without `frameId` remains open.
+multiline, and non-BMP input.
+
+Omitting `frameId` selects Ruby's top-level binding. The regression confirms
+that a global constant is suggested and that method-local candidates depend
+on an explicit frame.
 
 For clients identifying themselves as VS Code, the adapter sends the
 completion start offset in the zero-based form used by the Debug Console.
