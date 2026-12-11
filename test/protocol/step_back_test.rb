@@ -22,6 +22,9 @@ module DEBUGGER__
       run_protocol_scenario PROGRAM, cdp: false do
         req_add_breakpoint 9
         req_continue
+        # The record command emits a temporary stop before the line breakpoint.
+        stop = find_response :event, 'stopped', 'V<D'
+        assert_match(/:9 \(line\)\z/, stop.dig(:body, :description))
         req_step_back
         assert_line_num 9
         assert_locals_result(
