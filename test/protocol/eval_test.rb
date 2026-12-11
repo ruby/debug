@@ -60,6 +60,50 @@ module DEBUGGER__
     end
   end
 
+  class DAPEvaluateArgumentsTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+      1| $dap_value = 10
+      2| def foo
+      3|   local_value = 5
+      4|   __LINE__
+      5| end
+      6| foo
+    RUBY
+
+    def test_optional_frame_and_context
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 4
+        req_continue
+
+        stack = send_dap_request 'stackTrace', threadId: 1
+        frame = stack.dig(:body, :stackFrames, 0, :id)
+        [{}, { expression: 1 }].each do |arguments|
+          response = send_custom_dap_request 'evaluate', **arguments
+          assert_equal false, response.fetch(:success)
+          assert_match(/expression/i, response.fetch(:message))
+        end
+
+        [
+          [{ expression: '$dap_value + 1' }, '11'],
+          [{ expression: 'self', context: 'watch' }, 'main'],
+          [{ expression: 'defined?(local_value)', context: 'repl' }, 'nil'],
+          [{ expression: 'local_value + 1', frameId: frame }, '6'],
+          [{ expression: 'local_value + 2', frameId: frame, context: 'variables' }, '7'],
+          [{ expression: 'local_value', frameId: frame, context: 'hover' }, '5'],
+        ].each do |arguments, expected|
+          response = send_dap_request 'evaluate', **arguments
+          assert_equal true, response.fetch(:success), arguments.inspect
+          assert_equal expected, response.fetch(:body).fetch(:result)
+        end
+
+        response = send_custom_dap_request 'evaluate', expression: '1 + 2', frameId: 2**31 - 1
+        assert_equal false, response.fetch(:success)
+        assert_match(/frame/i, response.fetch(:message))
+        req_terminate_debuggee
+      end
+    end
+  end
+
   class EvaluateThreadTest < ProtocolTestCase
     PROGRAM = <<~RUBY
       1| th0 = Thread.new{sleep}
