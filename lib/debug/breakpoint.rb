@@ -182,6 +182,9 @@ module DEBUGGER__
     # this breakpoint's trace point does not run for this one.
     def suspend_on? tp
       return false unless tp.event == @type && @tp&.enabled?
+      # The trace point is enabled for @iseq only, so another ISeq on the same
+      # line (a block, for example) does not trigger it.
+      return false unless DEBUGGER__.capture_frames(__dir__).first&.iseq&.same_iseq?(@iseq)
       return true unless @cond
 
       met = safe_eval(tp.binding, @cond) ? true : false
