@@ -383,7 +383,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 4
+                  id: 2
                 },
                 {
                   name: "<main>",
@@ -394,7 +394,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 5
+                  id: 3
                 }
               ]
             }
@@ -403,7 +403,7 @@ module DEBUGGER__
             seq: 18,
             command: "scopes",
             arguments: {
-              frameId: 4
+              frameId: 2
             },
             type: "request"
           },
@@ -538,7 +538,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 6
+                  id: 4
                 },
                 {
                   name: "<main>",
@@ -549,7 +549,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 7
+                  id: 5
                 }
               ]
             }
@@ -558,7 +558,7 @@ module DEBUGGER__
             seq: 23,
             command: "scopes",
             arguments: {
-              frameId: 6
+              frameId: 4
             },
             type: "request"
           },
@@ -693,7 +693,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 8
+                  id: 6
                 },
                 {
                   name: "<module:Foo>",
@@ -704,7 +704,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 9
+                  id: 7
                 },
                 {
                   name: "<main>",
@@ -715,7 +715,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 10
+                  id: 8
                 }
               ]
             }
@@ -724,7 +724,7 @@ module DEBUGGER__
             seq: 28,
             command: "scopes",
             arguments: {
-              frameId: 8
+              frameId: 6
             },
             type: "request"
           },
@@ -844,7 +844,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 11
+                  id: 9
                 },
                 {
                   name: "<main>",
@@ -855,7 +855,7 @@ module DEBUGGER__
                     path: /#{temp_file_path}/,
                     sourceReference: 0
                   },
-                  id: 12
+                  id: 10
                 }
               ]
             }
@@ -864,7 +864,7 @@ module DEBUGGER__
             seq: 33,
             command: "scopes",
             arguments: {
-              frameId: 11
+              frameId: 9
             },
             type: "request"
           },
