@@ -626,8 +626,8 @@ module DEBUGGER__
       when 'stackTrace'
         tid = req.dig('arguments', 'threadId')
 
-        if find_waiting_tc(tid)
-          request_tc [:dap, :backtrace, req]
+        if tc = find_waiting_tc(tid)
+          tc << [:dap, :backtrace, req]
         else
           fail_response req
         end
@@ -635,8 +635,8 @@ module DEBUGGER__
         frame_id = req.dig('arguments', 'frameId')
         if @frame_map[frame_id]
           tid, fid = @frame_map[frame_id]
-          if find_waiting_tc(tid)
-            request_tc [:dap, :scopes, req, fid]
+          if tc = find_waiting_tc(tid)
+            tc << [:dap, :scopes, req, fid]
           else
             fail_response req
           end
@@ -680,8 +680,8 @@ module DEBUGGER__
             frame_id = ref[1]
             tid, fid = @frame_map[frame_id]
 
-            if find_waiting_tc(tid)
-              request_tc [:dap, :scope, req, fid]
+            if tc = find_waiting_tc(tid)
+              tc << [:dap, :scope, req, fid]
             else
               fail_response req
             end
@@ -689,8 +689,8 @@ module DEBUGGER__
           when :variable
             tid, vid = ref[1], ref[2]
 
-            if find_waiting_tc(tid)
-              request_tc [:dap, :variable, req, vid]
+            if tc = find_waiting_tc(tid)
+              tc << [:dap, :variable, req, vid]
             else
               fail_response req
             end
@@ -704,9 +704,10 @@ module DEBUGGER__
         arguments = req.fetch('arguments')
         if arguments.key?('frameId')
           tid, fid = @frame_map[arguments['frameId']]
-          unless tid && find_waiting_tc(tid)
+          unless tc = find_waiting_tc(tid)
             return fail_response req, message: 'Invalid or unavailable frameId'
           end
+          @tc = tc
         end
         request_tc_with_restarted_threads [:dap, :evaluate, req, fid, arguments['expression'], arguments['context']]
       when 'source'
@@ -725,7 +726,7 @@ module DEBUGGER__
         end
 
         tid, fid = @frame_map[arguments['frameId']]
-        unless tid && find_waiting_tc(tid)
+        unless tc = find_waiting_tc(tid)
           return fail_response req, message: 'Invalid or unavailable frameId'
         end
 
@@ -745,7 +746,7 @@ module DEBUGGER__
         return fail_response req, message: 'Completion column splits a UTF-16 character' unless prefix.valid_encoding?
 
         line_offset = lines.take(line - 1).sum { |previous| previous.encode(Encoding::UTF_16LE).bytesize / 2 + 1 }
-        request_tc [:dap, :completions, req, fid, prefix.encode(Encoding::UTF_8), line_offset + column_offset]
+        tc << [:dap, :completions, req, fid, prefix.encode(Encoding::UTF_8), line_offset + column_offset]
       else
         if respond_to? mid = "custom_dap_request_#{req['command']}"
           __send__ mid, req

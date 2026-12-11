@@ -127,3 +127,11 @@ negotiated coordinate bases remain open.
 For clients identifying themselves as VS Code, the adapter sends the
 completion start offset in the zero-based form used by the Debug Console.
 The same completion request is tested for both coordinate conventions.
+
+## Thread routing for inspection
+
+Queries now go to the waiting thread that owns the requested thread ID,
+frame, or variable. Reading another thread's stack, scopes, variables, or
+completions preserves the active thread. Evaluation selects the requested
+thread before releasing the others for normal debugger evaluation.
+The regression stops in the main thread and inspects the worker through DAP.

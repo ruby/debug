@@ -29,5 +29,77 @@ module DEBUGGER__
       end
     end
   end
+
+  class DAPThreadRoutingTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+       1| def dap_worker(ready)
+       2|   worker_value = ['worker']
+       3|   ready << true
+       4|   loop do
+       5|     worker_value.length
+       6|     Thread.pass
+       7|   end
+       8| end
+       9| main_value = ['main']
+      10| ready = Queue.new
+      11| worker = Thread.new do
+      12|   Thread.current.name = 'dap-worker'
+      13|   dap_worker(ready)
+      14| end
+      15| ready.pop
+      16| main_value.length
+      17| worker.join
+    RUBY
+
+    def test_stack_and_variables_use_the_requested_thread
+      run_protocol_scenario PROGRAM, cdp: false do
+        main, worker = stop_with_two_threads
+
+        worker_frames = stack_frames(worker)
+        worker_frame = worker_frames.find { |frame| frame[:name].match?(/dap_worker/) }
+        assert_not_nil worker_frame, worker_frames.inspect
+        main_frames = stack_frames(main)
+        assert_equal 16, main_frames.first.fetch(:line)
+        assert_not_equal main_frames.first.fetch(:id), worker_frame.fetch(:id)
+
+        scopes = send_dap_request 'scopes', frameId: worker_frame.fetch(:id)
+        locals = send_dap_request 'variables', variablesReference: scopes.dig(:body, :scopes, 0, :variablesReference)
+        variable = locals.dig(:body, :variables).find { |entry| entry[:name] == 'worker_value' }
+        assert_not_nil variable
+        children = send_dap_request 'variables', variablesReference: variable.fetch(:variablesReference), filter: 'indexed'
+        assert_equal ['"worker"'], children.dig(:body, :variables).map { |entry| entry.fetch(:value) }
+
+        completions = send_dap_request 'completions', frameId: worker_frame.fetch(:id), text: 'worker_v', column: 9
+        assert_includes completions.dig(:body, :targets).map { |target| target.fetch(:label) }, 'worker_value'
+
+        evaluated = send_dap_request 'evaluate', frameId: worker_frame.fetch(:id), expression: 'worker_value.first'
+        assert_equal true, evaluated.fetch(:success)
+        assert_equal '"worker"', evaluated.dig(:body, :result)
+
+        req_terminate_debuggee
+      end
+    end
+
+    private
+
+    def stop_with_two_threads
+      req_add_breakpoint 16
+      stop = req_continue
+      main = stop.dig(:body, :threadId)
+      threads = send_dap_request('threads').dig(:body, :threads)
+      worker = threads.find { |thread| thread.fetch(:name).end_with?(' dap-worker') }
+      assert_not_nil worker, threads.inspect
+      [main, worker.fetch(:id)]
+    end
+
+    def stack_frames(thread)
+      loop do
+        response = send_dap_request 'stackTrace', threadId: thread
+        return response.fetch(:body).fetch(:stackFrames) if response.fetch(:success)
+
+        Thread.pass
+      end
+    end
+  end
 end
 
