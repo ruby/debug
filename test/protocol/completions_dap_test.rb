@@ -69,6 +69,7 @@ module DEBUGGER__
         ].each do |text, column, line, label, start, length, expected|
           target = completion_targets(frame, text: text, column: column, line: line).find { |item| item[:label] == label }
           assert_not_nil target, text
+          assert_false target.key?(:detail) if label == 'receiver.upcase'
           assert_equal [start, length], target.values_at(:start, :length), text
 
           input = text.encode(Encoding::UTF_16LE)
