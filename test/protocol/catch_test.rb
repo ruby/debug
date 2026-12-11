@@ -54,42 +54,56 @@ module DEBUGGER__
      5|   raise MySubError, "foo"
      6| end
      7|
-     8| foo
+     8| foo rescue nil
+     9| :done
     RUBY
+
+    def set_exception_options *options
+      send_dap_request 'setExceptionBreakpoints', filters: [], exceptionOptions: options
+    end
+
+    # Stops at line 9 only if no exception breakpoint stopped at line 5.
+    def assert_not_stopped_at_raise
+      req_add_breakpoint 9
+      req_continue
+      assert_line_num 9
+    end
 
     def test_exception_options_catches_a_specific_exception_class
       run_protocol_scenario PROGRAM, cdp: false do
-        send_dap_request 'setExceptionBreakpoints', filters: [],
-          exceptionOptions: [{ path: [{ names: ["MyError"] }], breakMode: "always" }]
+        res = set_exception_options({ path: [{ names: ["MyError"] }], breakMode: "always" })
+        assert_equal true, res.dig(:body, :breakpoints, 0, :verified)
         req_continue
         assert_line_num 5
         req_terminate_debuggee
       end
     end
 
-    def test_exception_options_with_break_mode_never_does_not_register_a_breakpoint
-      run_protocol_scenario PROGRAM, cdp: false do
-        send_dap_request 'setExceptionBreakpoints', filters: [],
-          exceptionOptions: [{ path: [{ names: ["MyError"] }], breakMode: "never" }]
-        req_terminate_debuggee
-      end
-    end
-
     def test_exception_options_breakpoints_are_replaced_by_the_next_request
       run_protocol_scenario PROGRAM, cdp: false do
-        send_dap_request 'setExceptionBreakpoints', filters: [],
-          exceptionOptions: [{ path: [{ names: ["MyError"] }], breakMode: "always" }]
+        set_exception_options({ path: [{ names: ["MyError"] }], breakMode: "always" })
         send_dap_request 'setExceptionBreakpoints', filters: []
+        assert_not_stopped_at_raise
         req_terminate_debuggee
       end
     end
 
-    def test_exception_options_reports_unsupported_negated_segments
-      run_protocol_scenario PROGRAM, cdp: false do
-        res = send_dap_request 'setExceptionBreakpoints', filters: [],
-          exceptionOptions: [{ path: [{ negate: true, names: ["MyError"] }], breakMode: "always" }]
-        assert_equal false, res.dig(:body, :breakpoints, 0, :verified)
-        req_terminate_debuggee
+    {
+      'never'         => { path: [{ names: ["MyError"] }], breakMode: "never" },
+      'unhandled'     => { path: [{ names: ["MyError"] }], breakMode: "unhandled" },
+      'userUnhandled' => { path: [{ names: ["MyError"] }], breakMode: "userUnhandled" },
+      'negate'        => { path: [{ negate: true, names: ["MyError"] }], breakMode: "always" },
+      'two_segments'  => { path: [{ names: ["Ruby Exceptions"] }, { names: ["MyError"] }], breakMode: "always" },
+      'no_path'       => { breakMode: "always" },
+      'no_names'      => { path: [{ names: [] }], breakMode: "always" },
+    }.each do |name, option|
+      define_method "test_exception_options_unsupported_#{name}" do
+        run_protocol_scenario PROGRAM, cdp: false do
+          res = set_exception_options(option)
+          assert_equal false, res.dig(:body, :breakpoints, 0, :verified)
+          assert_not_stopped_at_raise
+          req_terminate_debuggee
+        end
       end
     end
   end
