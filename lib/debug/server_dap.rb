@@ -753,9 +753,13 @@ module DEBUGGER__
           return fail_response req, message: 'Invalid completion arguments'
         end
 
-        tid, fid = @frame_map[arguments['frameId']]
-        unless tc = find_waiting_tc(tid)
-          return fail_response req, message: 'Invalid or unavailable frameId'
+        if arguments.key?('frameId')
+          tid, fid = @frame_map[arguments['frameId']]
+          unless tc = find_waiting_tc(tid)
+            return fail_response req, message: 'Invalid or unavailable frameId'
+          end
+        else
+          tc = @tc
         end
 
         text = arguments['text']
@@ -1059,9 +1063,9 @@ module DEBUGGER__
 
       when :completions
         fid, text, cursor_offset = args
-        frame = get_frame(fid)
+        b = fid.nil? ? TOPLEVEL_BINDING : get_frame(fid)&.binding
 
-        if (b = frame&.binding) && word = text[/[^\s{]+\z/]
+        if b && word = text[/[^\s{]+\z/]
           words = IRB::InputCompletor::retrieve_completion_data(word, bind: b).compact
         end
 

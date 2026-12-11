@@ -105,6 +105,34 @@ module DEBUGGER__
       end
     end
 
+    def test_completion_without_frame_uses_global_scope
+      program = <<~RUBY
+        1| DAPCompletionGlobal = 42
+        2| def work
+        3|   dap_local_only = 1
+        4|   puts dap_local_only
+        5| end
+        6| work
+      RUBY
+
+      run_protocol_scenario program, cdp: false do
+        req_add_breakpoint 4
+        req_continue
+
+        stack = send_dap_request 'stackTrace', threadId: 1
+        frame = stack.dig(:body, :stackFrames, 0, :id)
+        prefix = 'DAPCompletionGlob'
+        global = completion_labels(nil, text: prefix, column: prefix.length + 1)
+        assert_includes global, 'DAPCompletionGlobal'
+
+        prefix = 'dap_local_'
+        assert_includes completion_labels(frame, text: prefix, column: prefix.length + 1), 'dap_local_only'
+        assert_empty completion_labels(nil, text: prefix, column: prefix.length + 1)
+
+        req_terminate_debuggee
+      end
+    end
+
     def attach_to_dap_server
       super(initialize_arguments: @dap_client_id ? {clientID: @dap_client_id} : {})
     end
@@ -116,7 +144,8 @@ module DEBUGGER__
     end
 
     def completion_targets(frame, **arguments)
-      response = send_dap_request 'completions', frameId: frame, **arguments
+      arguments[:frameId] = frame unless frame.nil?
+      response = send_dap_request 'completions', **arguments
       assert_equal true, response.fetch(:success)
       response.fetch(:body).fetch(:targets)
     end
