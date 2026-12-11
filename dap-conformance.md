@@ -102,3 +102,10 @@ expression returns a failed response.
 The regression test compares top-level evaluation with evaluation of a method
 local and checks the existing hover behavior. Clipboard support and routing to
 frames owned by another thread remain open.
+
+## Unsupported requests
+
+An unknown DAP command raised in the socket reader, emitted `terminated`,
+and closed the client connection. It now returns a failed response on the
+same connection. The regression checks that the debuggee remains stopped at
+the original breakpoint until the client explicitly continues it.
