@@ -9,6 +9,8 @@ module DEBUGGER__
   module UI_DAP
     SHOW_PROTOCOL = ENV['DEBUG_DAP_SHOW_PROTOCOL'] == '1' || ENV['RUBY_DEBUG_DAP_SHOW_PROTOCOL'] == '1'
 
+    attr_reader :dap_line_base, :dap_column_base
+
     def self.map_named_page(entries, arguments, &block)
       return [] if arguments['filter'] == 'indexed'
 
@@ -148,6 +150,8 @@ module DEBUGGER__
       show_protocol :>, bytes
       req = JSON.load(bytes)
       @dap_vscode_client = req.dig('arguments', 'clientID') == 'vscode'
+      @dap_line_base = req.dig('arguments', 'linesStartAt1') == false ? 0 : 1
+      @dap_column_base = req.dig('arguments', 'columnsStartAt1') == false ? 0 : 1
 
       # capability
       send_response(req,
@@ -379,12 +383,21 @@ module DEBUGGER__
       when 'setBreakpoints'
         req_path = args.dig('source', 'path')
         path = UI_DAP.local_to_remote_path(req_path)
+        breakpoints = args['breakpoints']
         if path
+          valid_lines = breakpoints.all? do |bp|
+            line = bp['line']
+            Integer === line && line >= dap_line_base
+          end
+          unless valid_lines
+            return send_response req, success: false, message: 'Invalid breakpoint line'
+          end
+
           SESSION.clear_line_breakpoints path
 
           bps = []
-          args['breakpoints'].each{|bp|
-            line = bp['line']
+          breakpoints.each{|bp|
+            line = bp['line'] - dap_line_base + 1
             if cond = bp['condition']
               bps << SESSION.add_line_breakpoint(path, line, cond: cond)
             else
@@ -393,7 +406,7 @@ module DEBUGGER__
           }
           send_response req, breakpoints: (bps.map do |bp| {verified: true,} end)
         else
-          send_response req, breakpoints: (args['breakpoints'].map do |bp| {verified: false, message: "#{req_path} could not be located; specify source location in launch.json with \"localfsMap\" or \"localfs\""} end)
+          send_response req, breakpoints: (breakpoints.map do |bp| {verified: false, message: "#{req_path} could not be located; specify source location in launch.json with \"localfsMap\" or \"localfs\""} end)
         end
 
       when 'setFunctionBreakpoints'
@@ -537,9 +550,19 @@ module DEBUGGER__
     ## called by the SESSION thread
 
     def respond req, res
-      if @dap_vscode_client && req['command'] == 'completions'
-        # The VS Code Debug Console treats start as a zero-based text offset.
-        res[:targets]&.each { |target| target[:start] -= 1 }
+      case req['command']
+      when 'stackTrace'
+        if dap_line_base == 0 || dap_column_base == 0
+          res[:stackFrames]&.each do |frame|
+            frame[:line] -= 1 if dap_line_base == 0 && frame[:line] > 0
+            frame[:column] -= 1 if dap_column_base == 0
+          end
+        end
+      when 'completions'
+        if @dap_vscode_client || dap_column_base == 0
+          # The VS Code Debug Console always uses a zero-based start offset.
+          res[:targets]&.each { |target| target[:start] -= 1 }
+        end
       end
       send_response(req, **res)
     end
@@ -728,21 +751,24 @@ module DEBUGGER__
         end
 
         text = arguments['text']
-        line = arguments.fetch('line', 1)
+        line_base = @ui.dap_line_base
+        column_base = @ui.dap_column_base
+        line = arguments.fetch('line', line_base)
         column = arguments['column']
-        unless String === text && Integer === line && line > 0 && Integer === column && column > 0
-          return fail_response req, message: 'Expected text and positive line and column numbers'
+        unless String === text && Integer === line && line >= line_base && Integer === column && column >= column_base
+          return fail_response req, message: 'Expected text and valid line and column numbers'
         end
 
+        line_index = line - line_base
         lines = text.empty? ? [''] : text.split("\n", -1)
-        return fail_response req, message: 'Completion line is outside text' if line > lines.size
+        return fail_response req, message: 'Completion line is outside text' if line_index >= lines.size
 
-        line_text = lines[line - 1].encode(Encoding::UTF_16LE)
-        column_offset = [column - 1, line_text.bytesize / 2].min
+        line_text = lines[line_index].encode(Encoding::UTF_16LE)
+        column_offset = [column - column_base, line_text.bytesize / 2].min
         prefix = line_text.byteslice(0, column_offset * 2)
         return fail_response req, message: 'Completion column splits a UTF-16 character' unless prefix.valid_encoding?
 
-        line_offset = lines.take(line - 1).sum { |previous| previous.encode(Encoding::UTF_16LE).bytesize / 2 + 1 }
+        line_offset = lines.take(line_index).sum { |previous| previous.encode(Encoding::UTF_16LE).bytesize / 2 + 1 }
         tc << [:dap, :completions, req, fid, prefix.encode(Encoding::UTF_8), line_offset + column_offset]
       else
         if respond_to? mid = "custom_dap_request_#{req['command']}"

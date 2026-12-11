@@ -49,7 +49,7 @@ module DEBUGGER__
       end
     end
 
-    def attach_to_dap_server(client_id: nil)
+    def attach_to_dap_server(initialize_arguments: {})
       @sock = Socket.unix @remote_info.sock_path
       @seq = 1
       @reader_thread = Thread.new do
@@ -61,8 +61,8 @@ module DEBUGGER__
       sleep 0.001 while @reader_thread.status != 'sleep'
       @reader_thread.run
       INITIALIZE_DAP_MSGS.each do |msg|
-        if client_id && msg[:command] == 'initialize'
-          msg = msg.merge(arguments: msg[:arguments].merge(clientID: client_id))
+        if msg[:command] == 'initialize'
+          msg = msg.merge(arguments: msg[:arguments].merge(initialize_arguments))
         end
         send(**msg)
       end

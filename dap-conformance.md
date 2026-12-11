@@ -1,5 +1,16 @@
 # DAP conformance
 
+## Phase 0 status
+
+The checked-in schema defines 45 request types, 46 response types including
+the error response, 17 event types, and 42 adapter capability fields. The
+detailed checks in this report cover `initialize`, `setBreakpoints`,
+`stackTrace`, `scopes`, `variables`, `evaluate`, `completions`, `next`,
+`stepIn`, `stepOut`, `stepBack`, `continue`, `pause`, and `disconnect`,
+plus handling for unknown commands. Several of these requests still have
+open cases listed below. A complete request, response, event, and capability
+inventory is pending.
+
 ## StackTrace
 
 The reference is the repository's [DAP schema](debugAdapterProtocol.json),
@@ -121,8 +132,7 @@ and the same connection can still request completions.
 Completion items now carry the UTF-16 span of the typed prefix. Applying a
 suggestion replaces that prefix and preserves a method receiver and the text
 after the cursor. The regression applies the returned edits to ASCII,
-multiline, and non-BMP input. Global completion without `frameId` and
-negotiated coordinate bases remain open.
+multiline, and non-BMP input. Global completion without `frameId` remains open.
 
 For clients identifying themselves as VS Code, the adapter sends the
 completion start offset in the zero-based form used by the Debug Console.
@@ -166,3 +176,16 @@ A malformed argument object or a non-boolean `terminateDebuggee` returns
 an error before changing breakpoints or execution. A second regression
 continues to an existing breakpoint after these errors on the same
 connection.
+
+## Coordinate bases
+
+`initialize` defaults line and column coordinates to one-based and accepts
+false for either `linesStartAt1` or `columnsStartAt1` independently.
+The DAP layer converts breakpoint lines to Ruby line numbers, returns
+stack frame coordinates in the client's bases, and uses those bases for
+completion input and replacement offsets. The VS Code completion start
+offset remains zero-based.
+
+The regressions verify the actual breakpoint location by evaluating a local
+at the stop, and compare the returned coordinates and completion edits.
+`pathFormat` negotiation and the remaining client capabilities are pending.

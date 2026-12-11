@@ -106,7 +106,7 @@ module DEBUGGER__
     end
 
     def attach_to_dap_server
-      super(client_id: @dap_client_id)
+      super(initialize_arguments: @dap_client_id ? {clientID: @dap_client_id} : {})
     end
 
     private
