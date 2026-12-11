@@ -456,9 +456,23 @@ module DEBUGGER__
         end
 
       ## control
-      when 'continue'
-        @q_msg << 'c'
-        send_response req, allThreadsContinued: true
+      when 'continue', 'pause'
+        thread_id = args['threadId'] if Hash === args
+        unless Integer === thread_id && @session.managed_thread_clients.any? { |tc| tc.id == thread_id }
+          return send_response req, success: false, message: 'Invalid or unavailable threadId'
+        end
+
+        if req['command'] == 'continue'
+          subsession_id = @session.subsession_id
+          unless @session.in_subsession?
+            return send_response req, success: false, message: 'notStopped'
+          end
+
+          @q_msg << req.merge(dap_subsession_id: subsession_id)
+        else
+          send_response req
+          pause
+        end
       when 'next', 'stepIn', 'stepOut', 'stepBack'
         if @session.in_subsession?
           @q_msg << req
@@ -468,9 +482,6 @@ module DEBUGGER__
       when 'terminate'
         send_response req
         exit
-      when 'pause'
-        send_response req
-        Process.kill(UI_ServerBase::TRAP_SIGNAL, Process.pid)
       when 'reverseContinue'
         send_response req,
                       success: false, message: 'cancelled',
@@ -592,6 +603,12 @@ module DEBUGGER__
 
     def process_protocol_request req
       case req['command']
+      when 'continue'
+        return fail_response req, message: 'notStopped' unless req[:dap_subsession_id] == subsession_id
+
+        cancel_auto_continue
+        @ui.respond req, allThreadsContinued: true
+        leave_subsession :continue
       when 'next', 'stepIn', 'stepOut', 'stepBack'
         process_dap_step req
 
