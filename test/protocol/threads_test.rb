@@ -63,6 +63,14 @@ module DEBUGGER__
         assert_equal 16, main_frames.first.fetch(:line)
         assert_not_equal main_frames.first.fetch(:id), worker_frame.fetch(:id)
 
+        [[main, main_frames], [worker, worker_frames]].each do |thread, frames|
+          first_page = send_dap_request 'stackTrace', threadId: thread, startFrame: 0, levels: 1
+          next_page = send_dap_request 'stackTrace', threadId: thread, startFrame: 1, levels: 0
+          assert_equal frames.size, first_page.dig(:body, :totalFrames)
+          assert_equal frames.size, next_page.dig(:body, :totalFrames)
+          assert_equal frames, first_page.dig(:body, :stackFrames) + next_page.dig(:body, :stackFrames)
+        end
+
         scopes = send_dap_request 'scopes', frameId: worker_frame.fetch(:id)
         locals = send_dap_request 'variables', variablesReference: scopes.dig(:body, :scopes, 0, :variablesReference)
         variable = locals.dig(:body, :variables).find { |entry| entry[:name] == 'worker_value' }

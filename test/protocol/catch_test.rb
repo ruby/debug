@@ -88,6 +88,18 @@ module DEBUGGER__
       end
     end
 
+    def test_invalid_exception_options_preserve_the_current_breakpoints
+      run_protocol_scenario PROGRAM, cdp: false do
+        set_exception_options({ path: [{ names: ['MyError'] }], breakMode: 'always' })
+        response = send_custom_dap_request 'setExceptionBreakpoints', filters: [], exceptionOptions: [{ path: [nil], breakMode: 'always' }]
+        assert_equal false, response.fetch(:success)
+
+        req_continue
+        assert_line_num 5
+        req_terminate_debuggee
+      end
+    end
+
     {
       'never'         => { path: [{ names: ["MyError"] }], breakMode: "never" },
       'unhandled'     => { path: [{ names: ["MyError"] }], breakMode: "unhandled" },

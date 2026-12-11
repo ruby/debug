@@ -158,6 +158,7 @@ module DEBUGGER__
       end
 
       @dap_vscode_client = arguments['clientID'] == 'vscode'
+      @dap_variable_types = arguments['supportsVariableType'] == true
       @dap_line_base = arguments['linesStartAt1'] == false ? 0 : 1
       @dap_column_base = arguments['columnsStartAt1'] == false ? 0 : 1
 
@@ -165,7 +166,6 @@ module DEBUGGER__
       send_response(req,
              ## Supported
              supportsConfigurationDoneRequest: true,
-             supportsFunctionBreakpoints: true,
              supportsConditionalBreakpoints: true,
              supportTerminateDebuggee: true,
              supportsTerminateRequest: true,
@@ -188,6 +188,7 @@ module DEBUGGER__
              supportsStepBack: true,
              supportsEvaluateForHovers: true,
              supportsCompletionsRequest: true,
+             supportsDelayedStackTraceLoading: true,
 
              ## Will be supported
              # supportsHitConditionalBreakpoints:
@@ -323,6 +324,24 @@ module DEBUGGER__
       send_event :terminated unless @sock.closed?
     end
 
+    def valid_exception_filter_option?(option)
+      return false unless Hash === option && String === option['filterId']
+
+      condition = option['condition']
+      condition.nil? || String === condition
+    end
+
+    def valid_exception_option?(option)
+      return false unless Hash === option && String === option['breakMode']
+      return true unless option.key?('path')
+
+      path = option['path']
+      Array === path && path.all? do |segment|
+        Hash === segment && Array === segment['names'] &&
+          segment['names'].all? { |name| String === name }
+      end
+    end
+
     # Supports a subset of DAP's ExceptionOptions: a path of exactly one
     # segment whose names are exception class names, with breakMode "always".
     # Other forms are reported as unverified and register nothing.
@@ -417,10 +436,18 @@ module DEBUGGER__
           send_response req, breakpoints: (breakpoints.map do |bp| {verified: false, message: "#{req_path} could not be located; specify source location in launch.json with \"localfsMap\" or \"localfs\""} end)
         end
 
-      when 'setFunctionBreakpoints'
-        send_response req
-
       when 'setExceptionBreakpoints'
+        if Hash === args
+          filters = args['filters']
+          filter_options = args.fetch('filterOptions', [])
+          exception_options = args.fetch('exceptionOptions', [])
+        end
+        unless Array === filters && filters.all? { |id| String === id } &&
+               Array === filter_options && filter_options.all? { |opt| valid_exception_filter_option?(opt) } &&
+               Array === exception_options && exception_options.all? { |opt| valid_exception_option?(opt) }
+          return send_response req, success: false, message: 'Invalid exception breakpoint arguments'
+        end
+
         process_filter = ->(filter_id, cond = nil) {
           bp =
             case filter_id
@@ -443,19 +470,19 @@ module DEBUGGER__
         SESSION.clear_catch_breakpoints 'Exception', 'RuntimeError', *@exception_option_names
         @exception_option_names = []
 
-        filters = args.fetch('filters').map {|filter_id|
+        breakpoints = filters.map {|filter_id|
           process_filter.call(filter_id)
         }
 
-        filters += args.fetch('filterOptions', {}).map{|bp_info|
+        breakpoints += filter_options.map{|bp_info|
           process_filter.call(bp_info['filterId'], bp_info['condition'])
         }
 
-        filters += args.fetch('exceptionOptions', []).map{|opt|
+        breakpoints += exception_options.map{|opt|
           process_exception_option opt
         }
 
-        send_response req, breakpoints: filters
+        send_response req, breakpoints: breakpoints
 
       when 'disconnect'
         args = {} if args.nil?
@@ -571,6 +598,10 @@ module DEBUGGER__
           # The VS Code Debug Console always uses a zero-based start offset.
           res[:targets]&.each { |target| target[:start] -= 1 }
         end
+      when 'variables'
+        res[:variables]&.each { |variable| variable.delete(:type) } unless @dap_variable_types
+      when 'evaluate'
+        res.delete(:type) unless @dap_variable_types
       end
       send_response(req, **res)
     end

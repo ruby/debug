@@ -12,7 +12,28 @@ module DEBUGGER__
       if @try_uri
         super(initialize_arguments: {pathFormat: 'uri'}, initialize_only: true)
       else
-        super
+        super(initialize_arguments: @initialize_arguments || {})
+      end
+    end
+
+    def test_initialize_without_variable_type_support
+      @initialize_arguments = {supportsVariableType: false, supportsVariablePaging: false}
+      run_protocol_scenario PROGRAM, cdp: false do
+        initialize_response = find_response :command, 'initialize', 'V<D'
+        assert_not_include initialize_response.fetch(:body), :supportsFunctionBreakpoints
+        assert_equal true, initialize_response.dig(:body, :supportsDelayedStackTraceLoading)
+        find_response :event, 'stopped', 'V<D'
+        evaluation = send_dap_request 'evaluate', expression: '[42]'
+        assert_equal true, evaluation[:success]
+        assert_not_include evaluation.fetch(:body), :type
+
+        reference = evaluation.dig(:body, :variablesReference)
+        variables = send_dap_request 'variables', variablesReference: reference
+        children = variables.dig(:body, :variables)
+        assert_includes children.map { |child| child[:name] }, '0'
+        assert_includes children.map { |child| child[:name] }, '#class'
+        children.each { |child| assert_not_include child, :type }
+        req_terminate_debuggee
       end
     end
 
