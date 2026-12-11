@@ -163,11 +163,43 @@ module DEBUGGER__
       return unless @type
 
       @tp = TracePoint.new(@type) do |tp|
-        if @cond
-          next unless safe_eval tp.binding, @cond
-        end
+        next unless condition_met? tp
         delete if @oneshot
         suspend
+      end
+    end
+
+    # Whether this breakpoint suspends on the event of +tp+.
+    #
+    # A step (next, step, finish) gives up when it reaches a breakpoint, so it
+    # asks this first: a breakpoint that is bound to another event or whose
+    # condition is false does not stop, and the step has to go on.
+    #
+    # The step's trace point runs before this breakpoint's for the same event,
+    # so the condition result is kept for it: a condition with side effects
+    # (a hit counter, for example) is evaluated only once. The result is
+    # tagged with the frame depth, so it is not used for another event if
+    # this breakpoint's trace point does not run for this one.
+    def suspend_on? tp
+      return false unless tp.event == @type && @tp&.enabled?
+      return true unless @cond
+
+      met = safe_eval(tp.binding, @cond) ? true : false
+      # Called from the step's trace point through Session#stop_stepping?,
+      # one frame deeper than #condition_met? is called from ours.
+      depth = DEBUGGER__.frame_depth - 1
+      (Thread.current[:DEBUGGER__line_bp_cond] ||= {}.compare_by_identity)[self] = [met, depth]
+      met
+    end
+
+    private def condition_met? tp
+      met, depth = Thread.current[:DEBUGGER__line_bp_cond]&.delete(self)
+      if depth == DEBUGGER__.frame_depth
+        met
+      elsif @cond
+        safe_eval(tp.binding, @cond)
+      else
+        true
       end
     end
 
