@@ -656,8 +656,81 @@ module DEBUGGER__
     end
   end
 
+  class DAPReferences
+    def initialize
+      @frame_ids = {}
+      @frames = {}
+      @stop_variables = {1 => [:globals]}
+      @evaluation_variables = {}
+      @next_frame_id = 0
+      @next_variable_id = 1
+    end
+
+    def start_stop
+      # A nested stop needs its own IDs without invalidating the enclosing stop.
+      @frame_ids.clear
+    end
+
+    def invalidate_stop
+      start_stop
+      @frames.clear
+      @stop_variables.replace(1 => [:globals])
+    end
+
+    def frame(id)
+      @frames[id]
+    end
+
+    def frame_id(thread_id, depth)
+      frame = [thread_id, depth]
+      @frame_ids[frame] ||= begin
+        id = @next_frame_id += 1
+        @frames[id] = frame
+        id
+      end
+    end
+
+    def variable(id)
+      @stop_variables[id] || @evaluation_variables[id]
+    end
+
+    def register_scope(frame_id)
+      register(@stop_variables, [:scope, frame_id])
+    end
+
+    def register_variables(variables, thread_id, parent_id: nil)
+      raise thread_id.inspect unless thread_id.kind_of?(Integer)
+
+      references = @evaluation_variables.key?(parent_id) ? @evaluation_variables : @stop_variables
+      variables.each { |variable| register_object(variable, thread_id, references) }
+    end
+
+    def register_evaluation(result, thread_id)
+      register_object(result, thread_id, @evaluation_variables)
+    end
+
+    private
+
+    def register_object(variable, thread_id, references)
+      return unless variable.key?(:dap_object)
+
+      object = variable.delete(:dap_object)
+      variable[:variablesReference] = register(references, [:variable, thread_id, object])
+    end
+
+    def register(references, reference)
+      id = @next_variable_id += 1
+      references[id] = reference
+      id
+    end
+  end
+
   class Session
     include GlobalVariablesHelper
+
+    private def dap_references
+      @dap_references ||= DAPReferences.new
+    end
 
     def find_waiting_tc id
       @th_clients.each{|th, tc|
@@ -692,8 +765,8 @@ module DEBUGGER__
         end
       when 'scopes'
         frame_id = req.dig('arguments', 'frameId')
-        if @dap_frame_map[frame_id]
-          tid, fid = @dap_frame_map[frame_id]
+        if frame = dap_references.frame(frame_id)
+          tid, fid = frame
           if tc = find_waiting_tc(tid)
             tc << [:dap, :scopes, req, fid]
           else
@@ -713,7 +786,7 @@ module DEBUGGER__
         end
 
         varid = req.dig('arguments', 'variablesReference')
-        if ref = @dap_stop_variables[varid] || @dap_evaluation_variables[varid]
+        if ref = dap_references.variable(varid)
           case ref[0]
           when :globals
             vars = UI_DAP.map_named_page(safe_global_variables.sort, arguments) do |name|
@@ -737,7 +810,7 @@ module DEBUGGER__
 
           when :scope
             frame_id = ref[1]
-            tid, fid = @dap_frame_map[frame_id]
+            tid, fid = dap_references.frame(frame_id)
 
             if tc = find_waiting_tc(tid)
               tc << [:dap, :scope, req, fid]
@@ -762,7 +835,7 @@ module DEBUGGER__
       when 'evaluate'
         arguments = req.fetch('arguments')
         if arguments.key?('frameId')
-          tid, fid = @dap_frame_map[arguments['frameId']]
+          tid, fid = dap_references.frame(arguments['frameId'])
           unless tc = find_waiting_tc(tid)
             return fail_response req, message: 'Invalid or unavailable frameId'
           end
@@ -785,7 +858,7 @@ module DEBUGGER__
         end
 
         if arguments.key?('frameId')
-          tid, fid = @dap_frame_map[arguments['frameId']]
+          tid, fid = dap_references.frame(arguments['frameId'])
           unless tc = find_waiting_tc(tid)
             return fail_response req, message: 'Invalid or unavailable frameId'
           end
@@ -855,12 +928,7 @@ module DEBUGGER__
       when :backtrace
         tid = req.dig('arguments', 'threadId')
         result[:stackFrames].each{|fi|
-          frame = [tid, fi[:id]]
-          fi[:id] = @dap_frame_ids[frame] ||= begin
-            id = @next_dap_frame_id += 1
-            @dap_frame_map[id] = frame
-            id
-          end
+          fi[:id] = dap_references.frame_id(tid, fi[:id])
           if fi[:source]
             if src = fi[:source][:sourceReference]
               src_id = @src_map.size + 1
@@ -875,19 +943,16 @@ module DEBUGGER__
       when :scopes
         frame_id = req.dig('arguments', 'frameId')
         local_scope = result[:scopes].first
-        local_scope[:variablesReference] = id = (@next_dap_variable_id += 1)
-
-        @dap_stop_variables[id] = [:scope, frame_id]
+        local_scope[:variablesReference] = dap_references.register_scope(frame_id)
         @ui.respond req, result
       when :scope
         tid = result.delete :tid
-        register_vars result[:variables], tid
+        dap_references.register_variables(result[:variables], tid)
         @ui.respond req, result
       when :variable
         tid = result.delete :tid
         parent_id = req.dig('arguments', 'variablesReference')
-        references = @dap_evaluation_variables if @dap_evaluation_variables.key?(parent_id)
-        register_vars result[:variables], tid, references || @dap_stop_variables
+        dap_references.register_variables(result[:variables], tid, parent_id: parent_id)
         @ui.respond req, result
       when :evaluate
         stop_all_threads
@@ -896,7 +961,7 @@ module DEBUGGER__
           @ui.respond req, success: false, message: message
         else
           tid = result.delete :tid
-          register_var result, tid, @dap_evaluation_variables
+          dap_references.register_evaluation(result, tid)
           @ui.respond req, result
         end
       when :completions
@@ -908,22 +973,6 @@ module DEBUGGER__
           raise "unsupported: #{args.inspect}"
         end
       end
-    end
-
-    def register_var v, tid, references
-      if v.key?(:dap_object)
-        object = v.delete(:dap_object)
-        vid = @next_dap_variable_id += 1
-        references[vid] = [:variable, tid, object]
-        v[:variablesReference] = vid
-      end
-    end
-
-    def register_vars vars, tid, references = @dap_stop_variables
-      raise tid.inspect unless tid.kind_of?(Integer)
-      vars.each{|v|
-        register_var v, tid, references
-      }
     end
   end
 
