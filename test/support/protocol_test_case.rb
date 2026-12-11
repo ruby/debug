@@ -61,6 +61,8 @@ module DEBUGGER__
       sleep 0.001 while @reader_thread.status != 'sleep'
       @reader_thread.run
       INITIALIZE_DAP_MSGS.each do |msg|
+        next if msg[:command] == 'setFunctionBreakpoints'
+
         if msg[:command] == 'initialize'
           msg = msg.merge(arguments: msg[:arguments].merge(initialize_arguments))
         end
@@ -1060,9 +1062,7 @@ module DEBUGGER__
       seq: 3,
       command: "setFunctionBreakpoints",
       arguments: {
-        breakpoints: [
-
-        ]
+        breakpoints: [{ name: "example_method" }]
       },
       type: "request"
     },

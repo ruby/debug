@@ -30,7 +30,6 @@ module DEBUGGER__
             message: "Success",
             body: {
               supportsConfigurationDoneRequest: true,
-              supportsFunctionBreakpoints: true,
               supportsConditionalBreakpoints: true,
               supportTerminateDebuggee: true,
               supportsTerminateRequest: true,
@@ -67,8 +66,8 @@ module DEBUGGER__
             type: "response",
             command: "setFunctionBreakpoints",
             request_seq: 3,
-            success: true,
-            message: "Success"
+            success: false,
+            message: "Unsupported request"
           },
           {
             seq: 5,
