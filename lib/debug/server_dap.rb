@@ -714,19 +714,29 @@ module DEBUGGER__
         return :retry
 
       when 'completions'
-        frame_id = req.dig('arguments', 'frameId')
-        tid, fid = @frame_map[frame_id]
-
-        if find_waiting_tc(tid)
-          text = req.dig('arguments', 'text')
-          line = req.dig('arguments', 'line')
-          if col  = req.dig('arguments', 'column')
-            text = text.split(/\n/)[line.to_i - 1][0...(col.to_i - 1)]
-          end
-          request_tc [:dap, :completions, req, fid, text]
-        else
-          fail_response req
+        arguments = req['arguments']
+        unless Hash === arguments
+          return fail_response req, message: 'Invalid completion arguments'
         end
+
+        tid, fid = @frame_map[arguments['frameId']]
+        unless tid && find_waiting_tc(tid)
+          return fail_response req, message: 'Invalid or unavailable frameId'
+        end
+
+        text = arguments['text']
+        line = arguments.fetch('line', 1)
+        column = arguments['column']
+        unless String === text && Integer === line && line > 0 && Integer === column && column > 0
+          return fail_response req, message: 'Expected text and positive line and column numbers'
+        end
+
+        lines = text.empty? ? [''] : text.split("\n", -1)
+        return fail_response req, message: 'Completion line is outside text' if line > lines.size
+
+        line_text = lines[line - 1]
+        prefix_length = [column - 1, line_text.length].min
+        request_tc [:dap, :completions, req, fid, line_text[0, prefix_length]]
       else
         if respond_to? mid = "custom_dap_request_#{req['command']}"
           __send__ mid, req
