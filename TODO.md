@@ -24,6 +24,10 @@
 
 ## Tests
 
+* Fixed the DAP step-back test race seen in PR #1204 on macOS with Ruby
+  2.7.8. The test waits for the line breakpoint after the temporary recorder
+  stop and checks each step-back response and stop event.
+
 * Isolate the console color tests from scenarios that set `ENV['TERM']` to
   `dumb`. The combined console run can leave coloring disabled for
   `ColorTest#test_colored_inspect_color_objects_if_use_colorize`.

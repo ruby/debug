@@ -179,7 +179,10 @@ module DEBUGGER__
     def req_step_back
       case get_target_ui
       when 'vscode'
-        send_dap_request 'stepBack', threadId: 1
+        response = send_dap_request 'stepBack', threadId: 1
+        assert_equal true, response[:success], response.inspect
+        stop = find_response :event, 'stopped', 'V<D'
+        assert_equal 'step', stop.dig(:body, :reason)
       end
     end
 
@@ -614,9 +617,6 @@ module DEBUGGER__
 
     def send_dap_request command, **kw
       send_request command, **kw
-
-      # TODO: Return the response for "stepBack"
-      return if command == "stepBack"
 
       res = find_crt_dap_response
 
