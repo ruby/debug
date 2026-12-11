@@ -35,7 +35,7 @@ module DEBUGGER__
        1| def dap_worker(ready)
        2|   worker_value = ['worker']
        3|   ready << true
-       4|   loop do
+       4|   while worker_value
        5|     worker_value.length
        6|     Thread.pass
        7|   end
@@ -75,6 +75,38 @@ module DEBUGGER__
         evaluated = send_dap_request 'evaluate', frameId: worker_frame.fetch(:id), expression: 'worker_value.first'
         assert_equal true, evaluated.fetch(:success)
         assert_equal '"worker"', evaluated.dig(:body, :result)
+
+        req_terminate_debuggee
+      end
+    end
+
+    def test_next_steps_the_requested_worker_thread
+      run_protocol_scenario PROGRAM, cdp: false do
+        main, worker = stop_with_two_threads
+        stack_frames(worker)
+        assert_equal 16, stack_frames(main).first.fetch(:line)
+
+        response = send_dap_request 'next', threadId: worker
+        assert_equal true, response.fetch(:success)
+        stopped = find_response :event, 'stopped', 'V<D'
+        assert_equal 'step', stopped.dig(:body, :reason)
+        assert_equal worker, stopped.dig(:body, :threadId)
+        assert_equal true, stopped.dig(:body, :allThreadsStopped)
+
+        req_terminate_debuggee
+      end
+    end
+
+    def test_invalid_step_thread_leaves_debuggee_stopped
+      run_protocol_scenario PROGRAM, cdp: false do
+        main, = stop_with_two_threads
+
+        %w[next stepIn stepOut stepBack].each do |command|
+          response = send_custom_dap_request command, threadId: 2**31 - 1
+          assert_equal false, response.fetch(:success), command
+          assert_match(/threadId/, response.fetch(:message), command)
+        end
+        assert_equal 16, stack_frames(main).first.fetch(:line)
 
         req_terminate_debuggee
       end

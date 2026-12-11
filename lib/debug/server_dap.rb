@@ -456,35 +456,11 @@ module DEBUGGER__
       when 'continue'
         @q_msg << 'c'
         send_response req, allThreadsContinued: true
-      when 'next'
-        begin
-          @session.check_postmortem
-          @q_msg << 'n'
-          send_response req
-        rescue PostmortemError
-          send_response req,
-                        success: false, message: 'postmortem mode',
-                        result: "'Next' is not supported while postmortem mode"
-        end
-      when 'stepIn'
-        begin
-          @session.check_postmortem
-          @q_msg << 's'
-          send_response req
-        rescue PostmortemError
-          send_response req,
-                        success: false, message: 'postmortem mode',
-                        result: "'stepIn' is not supported while postmortem mode"
-        end
-      when 'stepOut'
-        begin
-          @session.check_postmortem
-          @q_msg << 'fin'
-          send_response req
-        rescue PostmortemError
-          send_response req,
-                        success: false, message: 'postmortem mode',
-                        result: "'stepOut' is not supported while postmortem mode"
+      when 'next', 'stepIn', 'stepOut', 'stepBack'
+        if @session.in_subsession?
+          @q_msg << req
+        else
+          send_response req, success: false, message: 'notStopped'
         end
       when 'terminate'
         send_response req
@@ -496,9 +472,6 @@ module DEBUGGER__
         send_response req,
                       success: false, message: 'cancelled',
                       result: "Reverse Continue is not supported. Only \"Step back\" is supported."
-      when 'stepBack'
-        @q_msg << req
-
       ## query
       when 'threads'
         send_response req, threads: SESSION.managed_thread_clients.map{|tc|
@@ -616,12 +589,8 @@ module DEBUGGER__
 
     def process_protocol_request req
       case req['command']
-      when 'stepBack'
-        if @tc.recorder&.can_step_back?
-          request_tc [:step, :back]
-        else
-          fail_response req, message: 'cancelled'
-        end
+      when 'next', 'stepIn', 'stepOut', 'stepBack'
+        process_dap_step req
 
       when 'stackTrace'
         tid = req.dig('arguments', 'threadId')
@@ -754,6 +723,31 @@ module DEBUGGER__
           raise "Unknown request: #{req.inspect}"
         end
       end
+    end
+
+    def process_dap_step(req)
+      command = req['command']
+      arguments = req['arguments']
+      tc = find_waiting_tc(arguments['threadId']) if Hash === arguments
+      return fail_response req, message: 'Invalid or unavailable threadId' unless tc
+
+      if command == 'stepBack'
+        return fail_response req, message: 'cancelled' unless tc.recorder&.can_step_back?
+
+        @tc = tc
+        @ui.respond req, {}
+        request_tc [:step, :back]
+      else
+        check_postmortem
+        type = { 'next' => :next, 'stepIn' => :in, 'stepOut' => :finish }.fetch(command)
+        @tc = tc
+        cancel_auto_continue
+        @ui.respond req, {}
+        step_command type, nil
+      end
+    rescue PostmortemError
+      label = command == 'next' ? 'Next' : command
+      fail_response req, message: 'postmortem mode', result: "'#{label}' is not supported while postmortem mode"
     end
 
     def process_protocol_result args

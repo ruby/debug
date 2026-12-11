@@ -480,6 +480,12 @@ module DEBUGGER__
             type: "request"
           },
           {
+            type: "response",
+            command: "stepBack",
+            request_seq: 20,
+            success: true
+          },
+          {
             seq: 24,
             type: "event",
             event: "stopped",
