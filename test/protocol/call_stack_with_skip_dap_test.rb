@@ -74,5 +74,39 @@ module DEBUGGER__
     ensure
       ENV['RUBY_DEBUG_SKIP_PATH'] = nil
     end
+
+    def test_stack_trace_pages_use_visible_frames_and_stable_ids
+      with_extra_tempfile do |extra_file|
+        ENV['RUBY_DEBUG_SKIP_PATH'] = extra_file.path
+        run_protocol_scenario(program(extra_file.path), cdp: false) do
+          req_add_breakpoint 3
+          req_continue
+
+          requests = [
+            {},
+            { levels: 0 },
+            { levels: 1 },
+            { startFrame: 1, levels: 1 },
+            { startFrame: 1, levels: 0 },
+            { startFrame: 2, levels: 1 },
+          ]
+          bodies = requests.map do |arguments|
+            response = send_dap_request('stackTrace', threadId: 1, **arguments)
+            assert_equal true, response[:success]
+            response.fetch(:body)
+          end
+
+          frames = bodies.first.fetch(:stackFrames)
+          assert_equal [3, 2], frames.map { |frame| frame.fetch(:line) }
+          assert_equal [frames, frames, frames.first(1), frames.last(1), frames.last(1), []],
+                       bodies.map { |body| body.fetch(:stackFrames) }
+          assert_equal [2] * requests.size, bodies.map { |body| body.fetch(:totalFrames) }
+
+          req_terminate_debuggee
+        end
+      end
+    ensure
+      ENV['RUBY_DEBUG_SKIP_PATH'] = nil
+    end
   end
 end

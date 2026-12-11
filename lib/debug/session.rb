@@ -121,6 +121,7 @@ module DEBUGGER__
       @subsession_id = 0
 
       @frame_map = {} # for DAP: {id => [threadId, frame_depth]} and CDP: {id => frame_depth}
+      @dap_frame_ids = {}
       @var_map   = {1 => [:globals], } # {id => ...} for DAP
       @src_map   = {} # {id => src}
 
@@ -292,6 +293,7 @@ module DEBUGGER__
 
       case ev
       when :init
+        @dap_frame_ids.clear
         enter_subsession
         wait_command_loop
       when :load
@@ -307,6 +309,7 @@ module DEBUGGER__
         request_tc :continue
 
       when :suspend
+        @dap_frame_ids.clear
         enter_subsession if ev_args.first != :replay
         output.each{|str| @ui.puts str} unless @ui.ignore_output_on_suspend?
 

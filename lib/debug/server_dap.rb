@@ -728,10 +728,14 @@ module DEBUGGER__
 
       case type
       when :backtrace
+        tid = req.dig('arguments', 'threadId')
         result[:stackFrames].each{|fi|
-          frame_depth = fi[:id]
-          fi[:id] = id = @frame_map.size + 1
-          @frame_map[id] = [req.dig('arguments', 'threadId'), frame_depth]
+          frame = [tid, fi[:id]]
+          fi[:id] = @dap_frame_ids[frame] ||= begin
+            id = @frame_map.size + 1
+            @frame_map[id] = frame
+            id
+          end
           if fi[:source]
             if src = fi[:source][:sourceReference]
               src_id = @src_map.size + 1
@@ -834,21 +838,21 @@ module DEBUGGER__
       case type
       when :backtrace
         start_frame = req.dig('arguments', 'startFrame') || 0
-        levels = req.dig('arguments', 'levels') || 1_000
+        levels = req.dig('arguments', 'levels') || 0
+        total_frames = 0
         frames = []
         @target_frames.each_with_index do |frame, i|
-          next if i < start_frame
-
           path = frame.realpath || frame.path
           next if skip_path?(path) && !SESSION.stop_stepping?(path, frame.location.lineno)
-          break if (levels -= 1) < 0
+
+          visible_index = total_frames
+          total_frames += 1
+          next if visible_index < start_frame || (levels > 0 && frames.size == levels)
+
           source_name = path ? File.basename(path) : frame.location.to_s
 
-          if (path && File.exist?(path)) && (local_path = UI_DAP.remote_to_local_path(path))
-            # ok
-          else
-            ref = frame.file_lines
-          end
+          local_path = UI_DAP.remote_to_local_path(path) if path && File.exist?(path)
+          ref = frame.file_lines unless local_path
 
           frames << {
             id: i, # id is refilled by SESSION
@@ -865,7 +869,7 @@ module DEBUGGER__
 
         event! :protocol_result, :backtrace, req, {
           stackFrames: frames,
-          totalFrames: @target_frames.size,
+          totalFrames: total_frames,
         }
       when :scopes
         fid = args.shift

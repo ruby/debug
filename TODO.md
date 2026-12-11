@@ -21,3 +21,9 @@
 ## Debug port
 
 * Debug port for monitoring
+
+## Tests
+
+* Isolate the console color tests from scenarios that set `ENV['TERM']` to
+  `dumb`. The combined console run can leave coloring disabled for
+  `ColorTest#test_colored_inspect_color_objects_if_use_colorize`.
