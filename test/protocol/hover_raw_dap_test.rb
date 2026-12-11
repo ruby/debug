@@ -563,7 +563,7 @@ module DEBUGGER__
               variablesReference: 19,
               filter: "indexed",
               start: 0,
-              count: 10
+              count: 1
             },
             type: "request"
           },
@@ -581,78 +581,6 @@ module DEBUGGER__
                   value: /.*/,
                   type: /.*/,
                   variablesReference: 22,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "1",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 23,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "2",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 24,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "3",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 25,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "4",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 26,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "5",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 27,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "6",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 28,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "7",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 29,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "8",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 30,
-                  indexedVariables: 0,
-                  namedVariables: /\d+/
-                },
-                {
-                  name: "9",
-                  value: /.*/,
-                  type: /.*/,
-                  variablesReference: 31,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 }
@@ -678,7 +606,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Integer",
-              variablesReference: 32,
+              variablesReference: 23,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "3"
@@ -688,7 +616,7 @@ module DEBUGGER__
             seq: 23,
             command: "variables",
             arguments: {
-              variablesReference: 32
+              variablesReference: 23
             },
             type: "request"
           },
@@ -705,7 +633,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Integer",
                   type: "Class",
-                  variablesReference: 33,
+                  variablesReference: 24,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 }
@@ -731,7 +659,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Integer",
-              variablesReference: 34,
+              variablesReference: 25,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "2"
@@ -741,7 +669,7 @@ module DEBUGGER__
             seq: 25,
             command: "variables",
             arguments: {
-              variablesReference: 34
+              variablesReference: 25
             },
             type: "request"
           },
@@ -758,7 +686,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Integer",
                   type: "Class",
-                  variablesReference: 35,
+                  variablesReference: 26,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 }
@@ -784,7 +712,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Integer",
-              variablesReference: 36,
+              variablesReference: 27,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "1"
@@ -794,7 +722,7 @@ module DEBUGGER__
             seq: 27,
             command: "variables",
             arguments: {
-              variablesReference: 36
+              variablesReference: 27
             },
             type: "request"
           },
@@ -811,7 +739,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Integer",
                   type: "Class",
-                  variablesReference: 37,
+                  variablesReference: 28,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 }
@@ -1285,7 +1213,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: "[]",
                   type: "Array",
-                  variablesReference: 0,
+                  variablesReference: 10,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 }
@@ -1311,7 +1239,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Class",
-              variablesReference: 10,
+              variablesReference: 11,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "Abc::Def123"
@@ -1321,7 +1249,7 @@ module DEBUGGER__
             seq: 20,
             command: "variables",
             arguments: {
-              variablesReference: 10
+              variablesReference: 11
             },
             type: "request"
           },
@@ -1338,7 +1266,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Class",
                   type: "Class",
-                  variablesReference: 11,
+                  variablesReference: 12,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -1346,7 +1274,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: /Object/,
                   type: "Array",
-                  variablesReference: 12,
+                  variablesReference: 13,
                   indexedVariables: /\d+/,
                   namedVariables: /\d+/
                 }
@@ -1372,7 +1300,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Module",
-              variablesReference: 13,
+              variablesReference: 14,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "Abc"
@@ -1382,7 +1310,7 @@ module DEBUGGER__
             seq: 22,
             command: "variables",
             arguments: {
-              variablesReference: 13
+              variablesReference: 14
             },
             type: "request"
           },
@@ -1399,7 +1327,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Module",
                   type: "Class",
-                  variablesReference: 14,
+                  variablesReference: 15,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -1407,7 +1335,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: "[]",
                   type: "Array",
-                  variablesReference: 0,
+                  variablesReference: 16,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 }
@@ -1433,7 +1361,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Class",
-              variablesReference: 15,
+              variablesReference: 17,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "Abc::Def123"
@@ -1443,7 +1371,7 @@ module DEBUGGER__
             seq: 24,
             command: "variables",
             arguments: {
-              variablesReference: 15
+              variablesReference: 17
             },
             type: "request"
           },
@@ -1460,7 +1388,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Class",
                   type: "Class",
-                  variablesReference: 16,
+                  variablesReference: 18,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -1468,7 +1396,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: /Object/,
                   type: "Array",
-                  variablesReference: 17,
+                  variablesReference: 19,
                   indexedVariables: /\d+/,
                   namedVariables: /\d+/
                 }
@@ -1494,7 +1422,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Class",
-              variablesReference: 18,
+              variablesReference: 20,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "Abc::Def123::Ghi"
@@ -1504,7 +1432,7 @@ module DEBUGGER__
             seq: 26,
             command: "variables",
             arguments: {
-              variablesReference: 18
+              variablesReference: 20
             },
             type: "request"
           },
@@ -1521,7 +1449,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Class",
                   type: "Class",
-                  variablesReference: 19,
+                  variablesReference: 21,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -1529,7 +1457,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: /Object/,
                   type: "Array",
-                  variablesReference: 20,
+                  variablesReference: 22,
                   indexedVariables: /\d+/,
                   namedVariables: /\d+/
                 }
@@ -1555,7 +1483,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Class",
-              variablesReference: 21,
+              variablesReference: 23,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "Abc::Def123::Ghi"
@@ -1565,7 +1493,7 @@ module DEBUGGER__
             seq: 28,
             command: "variables",
             arguments: {
-              variablesReference: 21
+              variablesReference: 23
             },
             type: "request"
           },
@@ -1582,7 +1510,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Class",
                   type: "Class",
-                  variablesReference: 22,
+                  variablesReference: 24,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -1590,7 +1518,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: /Object/,
                   type: "Array",
-                  variablesReference: 23,
+                  variablesReference: 25,
                   indexedVariables: /\d+/,
                   namedVariables: /\d+/
                 }
@@ -1616,7 +1544,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Module",
-              variablesReference: 24,
+              variablesReference: 26,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "Abc"
@@ -1626,7 +1554,7 @@ module DEBUGGER__
             seq: 30,
             command: "variables",
             arguments: {
-              variablesReference: 24
+              variablesReference: 26
             },
             type: "request"
           },
@@ -1643,7 +1571,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Module",
                   type: "Class",
-                  variablesReference: 25,
+                  variablesReference: 27,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -1651,7 +1579,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: "[]",
                   type: "Array",
-                  variablesReference: 0,
+                  variablesReference: 28,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 }
@@ -1677,7 +1605,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Class",
-              variablesReference: 26,
+              variablesReference: 29,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "Abc::Def123"
@@ -1687,7 +1615,7 @@ module DEBUGGER__
             seq: 32,
             command: "variables",
             arguments: {
-              variablesReference: 26
+              variablesReference: 29
             },
             type: "request"
           },
@@ -1704,7 +1632,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Class",
                   type: "Class",
-                  variablesReference: 27,
+                  variablesReference: 30,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -1712,7 +1640,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: /Object/,
                   type: "Array",
-                  variablesReference: 28,
+                  variablesReference: 31,
                   indexedVariables: /\d+/,
                   namedVariables: /\d+/
                 }
@@ -1738,7 +1666,7 @@ module DEBUGGER__
             message: "Success",
             body: {
               type: "Class",
-              variablesReference: 29,
+              variablesReference: 32,
               indexedVariables: 0,
               namedVariables: /\d+/,
               result: "Abc::Def123"
@@ -1748,7 +1676,7 @@ module DEBUGGER__
             seq: 34,
             command: "variables",
             arguments: {
-              variablesReference: 29
+              variablesReference: 32
             },
             type: "request"
           },
@@ -1765,7 +1693,7 @@ module DEBUGGER__
                   name: "#class",
                   value: "Class",
                   type: "Class",
-                  variablesReference: 30,
+                  variablesReference: 33,
                   indexedVariables: 0,
                   namedVariables: /\d+/
                 },
@@ -1773,7 +1701,7 @@ module DEBUGGER__
                   name: "%ancestors",
                   value: /Object/,
                   type: "Array",
-                  variablesReference: 31,
+                  variablesReference: 34,
                   indexedVariables: /\d+/,
                   namedVariables: /\d+/
                 }
