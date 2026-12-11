@@ -533,7 +533,7 @@ module DEBUGGER__
         if respond_to? mid = "custom_dap_request_#{req['command']}"
           __send__ mid, req
         else
-          raise "Unknown request: #{req.inspect}"
+          send_response req, success: false, message: 'Unsupported request'
         end
       end
     end
