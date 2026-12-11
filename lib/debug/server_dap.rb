@@ -134,10 +134,20 @@ module DEBUGGER__
     end
 
     def dap_setup bytes
-      CONFIG.set_config no_color: true
       @seq = 0
       @send_lock = Mutex.new
 
+      show_protocol :>, bytes
+      req = JSON.load(bytes)
+      arguments = req['arguments'] || {}
+      path_format = arguments.fetch('pathFormat', 'path')
+      unless path_format == 'path'
+        message = "Unsupported pathFormat #{path_format.inspect}. Use \"path\"."
+        send_response req, success: false, message: message
+        raise UI_ServerBase::GreetingError, message
+      end
+
+      CONFIG.set_config no_color: true
       case self
       when UI_UnixDomainServer
         # If the user specified a mapping, respect it, otherwise, make sure that no mapping is used
@@ -147,11 +157,9 @@ module DEBUGGER__
         # UI_DAP.local_fs_set if @local_addr.ipv4_loopback? || @local_addr.ipv6_loopback?
       end
 
-      show_protocol :>, bytes
-      req = JSON.load(bytes)
-      @dap_vscode_client = req.dig('arguments', 'clientID') == 'vscode'
-      @dap_line_base = req.dig('arguments', 'linesStartAt1') == false ? 0 : 1
-      @dap_column_base = req.dig('arguments', 'columnsStartAt1') == false ? 0 : 1
+      @dap_vscode_client = arguments['clientID'] == 'vscode'
+      @dap_line_base = arguments['linesStartAt1'] == false ? 0 : 1
+      @dap_column_base = arguments['columnsStartAt1'] == false ? 0 : 1
 
       # capability
       send_response(req,
