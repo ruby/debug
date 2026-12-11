@@ -69,11 +69,10 @@ The full protocol and test support run completed with 85 tests, no failures
 or errors, and three existing omissions. The raw hover fixtures were updated
 to reflect bounded pages and references for empty Arrays.
 
-Follow-up observations from that session
+## Named child counts
 
-- A Hash with one entry advertised one named child and returned two, including
-  `#class`.
-- A truncated String advertised three named children and returned four,
-  including `#dump`.
-- An ordinary object with one instance variable advertised and returned two
-  named children.
+Hash, Struct, Class, Module, and Range included `#class` in the returned
+children without reporting it in `namedVariables`. A truncated String added
+`#dump` without counting it. The counts now include these entries.
+`nil` and `false` also expose the `#class` child their metadata advertises.
+The regression test compares the names and counts returned for each shape.

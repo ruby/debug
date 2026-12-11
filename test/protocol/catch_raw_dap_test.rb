@@ -816,7 +816,7 @@ module DEBUGGER__
                 "type": "Class",
                 "variablesReference": 5,
                 "indexedVariables": 0,
-                "namedVariables": 1
+                "namedVariables": 2
               }]
             }
           },
