@@ -63,7 +63,7 @@ each_iseq_i(VALUE v, void *ptr)
 static VALUE
 each_iseq(VALUE self)
 {
-    VALUE ary = rb_ary_new();
+    VALUE ary = rb_obj_hide(rb_ary_new());
     struct iseq_i_data data = {each_iseq_i, (void*)ary};
     rb_objspace_each_objects(iseq_i, &data);
     for (long i = 0; i < RARRAY_LEN(ary); i++) {
