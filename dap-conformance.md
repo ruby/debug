@@ -147,5 +147,10 @@ mechanism. Step back acknowledges a successful request before the replay
 stop. The regression steps a worker from a breakpoint in the main thread
 and checks the reported stop thread.
 
-Continue still resumes the whole process, and pause still uses the
-process-wide interrupt. Their handling of invalid IDs remains open.
+## Continue and pause
+
+`continue` and `pause` reject IDs that are absent from the managed thread
+list. With a valid ID, continue resumes all threads and pause still uses the
+process-wide interrupt. A continue request made while running receives
+`notStopped`. A queued continue is tied to the current debugger
+subsession, so it cannot resume a later subsession.
