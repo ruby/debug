@@ -120,6 +120,28 @@ module DEBUGGER__
       end
     end
 
+    def test_named_variables_and_scope_paging
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 12
+        req_continue
+
+        locals_scope, globals_scope = scopes
+        locals = variables(locals_scope.fetch(:variablesReference))
+        hash = locals.find { |variable| variable[:name] == 'hash' }
+        [locals_scope, globals_scope, hash].each do |parent|
+          reference = parent.fetch(:variablesReference)
+          all = variables(reference).map { |variable| variable.fetch(:name) }
+          assert_equal all.size, parent.fetch(:namedVariables)
+          assert_equal all[1, 1], variables(reference, filter: 'named', start: 1, count: 1).map { |variable| variable.fetch(:name) }
+          assert_equal all.drop(1), variables(reference, start: 1, count: 0).map { |variable| variable.fetch(:name) }
+          assert_empty variables(reference, start: all.size + 1)
+          assert_empty variables(reference, filter: 'indexed')
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
     private
 
     def scopes

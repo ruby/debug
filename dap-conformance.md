@@ -76,3 +76,12 @@ children without reporting it in `namedVariables`. A truncated String added
 `#dump` without counting it. The counts now include these entries.
 `nil` and `false` also expose the `#class` child their metadata advertises.
 The regression test compares the names and counts returned for each shape.
+
+## Named variable paging
+
+Named children in object expansions and local and global scopes now use
+`start` and `count`, with zero count returning the remaining children.
+An indexed filter returns an empty list for these named-only containers.
+Local scope metadata counts the same entries as the expansion, including
+`%self` when present. The regression test compares whole lists with pages
+from a Hash and both scopes.

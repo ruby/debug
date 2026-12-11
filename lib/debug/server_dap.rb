@@ -9,6 +9,15 @@ module DEBUGGER__
   module UI_DAP
     SHOW_PROTOCOL = ENV['DEBUG_DAP_SHOW_PROTOCOL'] == '1' || ENV['RUBY_DEBUG_DAP_SHOW_PROTOCOL'] == '1'
 
+    def self.map_named_page(entries, arguments, &block)
+      return [] if arguments['filter'] == 'indexed'
+
+      page = entries.lazy.drop(arguments.fetch('start', 0))
+      count = arguments.fetch('count', 0)
+      page = page.take(count) if count > 0
+      page.map(&block).force
+    end
+
     def self.setup debug_port
       if File.directory? '.vscode'
         dir = Dir.pwd
@@ -629,17 +638,17 @@ module DEBUGGER__
         arguments = req['arguments'] || {}
         valid_page = %w[start count].all? do |key|
           value = arguments.fetch(key, 0)
-          Integer === value && value >= 0
+          Integer === value && value.between?(0, 0xffff_ffff)
         end
         unless valid_page
-          return fail_response req, message: 'start and count must be non-negative integers'
+          return fail_response req, message: 'start and count must be unsigned 32-bit integers'
         end
 
         varid = req.dig('arguments', 'variablesReference')
         if ref = @var_map[varid]
           case ref[0]
           when :globals
-            vars = safe_global_variables.sort.map do |name|
+            vars = UI_DAP.map_named_page(safe_global_variables.sort, arguments) do |name|
               begin
                 gv = eval(name.to_s)
               rescue Exception => e
@@ -884,20 +893,11 @@ module DEBUGGER__
         fid = args.shift
         frame = get_frame(fid)
 
-        lnum =
-          if frame.binding
-            frame.binding.local_variables.size
-          elsif vars = frame.local_variables
-            vars.size
-          else
-            0
-          end
-
         event! :protocol_result, :scopes, req, scopes: [{
           name: 'Local variables',
           presentationHint: 'locals',
           # variablesReference: N, # filled by SESSION
-          namedVariables: lnum,
+          namedVariables: collect_locals(frame).size,
           indexedVariables: 0,
           expensive: false,
         }, {
@@ -911,7 +911,7 @@ module DEBUGGER__
       when :scope
         fid = args.shift
         frame = get_frame(fid)
-        vars = collect_locals(frame).map do |var, val|
+        vars = UI_DAP.map_named_page(collect_locals(frame), req.fetch('arguments')) do |var, val|
           variable(var, val)
         end
 
@@ -919,41 +919,12 @@ module DEBUGGER__
       when :variable
         vid = args.shift
         obj = @var_map[vid]
+        arguments = req.fetch('arguments')
         if Array === obj
-          vars = array_variables(obj, req.fetch('arguments'))
-        elsif @var_map.key?(vid) && req.dig('arguments', 'filter') != 'indexed'
-          vars = []
-
-          case obj
-          when Hash
-            vars = obj.map{|k, v|
-              variable(value_inspect(k), v,)
-            }
-          when Struct
-            vars = obj.members.map{|m|
-              variable(m, obj[m])
-            }
-          when String
-            vars = [
-              variable('#length', obj.length),
-              variable('#encoding', obj.encoding),
-            ]
-            printed_str = value_inspect(obj)
-            vars << variable('#dump', NaiveString.new(obj)) if printed_str.end_with?('...')
-          when Class, Module
-            vars << variable('%ancestors', obj.ancestors[1..])
-          when Range
-            vars = [
-              variable('#begin', obj.begin),
-              variable('#end', obj.end),
-            ]
-          end
-
-          unless NaiveString === obj
-            vars += M_INSTANCE_VARIABLES.bind_call(obj).sort.map{|iv|
-              variable(iv, M_INSTANCE_VARIABLE_GET.bind_call(obj, iv))
-            }
-            vars.unshift variable('#class', M_CLASS.bind_call(obj))
+          vars = array_variables(obj, arguments)
+        elsif @var_map.key?(vid)
+          vars = UI_DAP.map_named_page(enum_for(:each_named_child, obj), arguments) do |name, value|
+            variable(name, value)
           end
         end
         event! :protocol_result, :variable, req, variables: (vars || []), tid: self.id
@@ -1075,6 +1046,32 @@ module DEBUGGER__
 
     def evaluate_result r
       variable nil, r
+    end
+
+    def each_named_child(obj)
+      return if NaiveString === obj
+
+      yield '#class', M_CLASS.bind_call(obj)
+
+      case obj
+      when Hash
+        obj.each_pair { |key, value| yield value_inspect(key), value }
+      when Struct
+        obj.each_pair { |name, value| yield name, value }
+      when String
+        yield '#length', obj.length
+        yield '#encoding', obj.encoding
+        yield '#dump', NaiveString.new(obj) if value_inspect(obj).end_with?('...')
+      when Class, Module
+        yield '%ancestors', obj.ancestors[1..]
+      when Range
+        yield '#begin', obj.begin
+        yield '#end', obj.end
+      end
+
+      M_INSTANCE_VARIABLES.bind_call(obj).sort.each do |name|
+        yield name, M_INSTANCE_VARIABLE_GET.bind_call(obj, name)
+      end
     end
 
     def array_variables(array, arguments)
