@@ -37,6 +37,20 @@ module DEBUGGER__
       end
     end
 
+    def test_disconnect_without_arguments_resumes_an_attached_debuggee
+      run_protocol_scenario "1| puts 'dap disconnect resumed'\n", cdp: false do
+        send type: 'request', command: 'disconnect'
+        response = find_crt_dap_response
+        assert_dap_response :DisconnectResponse, response
+        assert_equal true, response.fetch(:success)
+        close_reader
+
+        Timeout.timeout(TIMEOUT_SEC) do
+          Thread.pass until @remote_info.debuggee_backlog.any? { |line| line.chomp == 'dap disconnect resumed' }
+        end
+      end
+    end
+
     private
 
     def suspend_debugee

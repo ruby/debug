@@ -437,6 +437,7 @@ module DEBUGGER__
         send_response req, breakpoints: filters
 
       when 'disconnect'
+        args = {} if args.nil?
         terminate = args.fetch("terminateDebuggee", false)
 
         SESSION.clear_all_breakpoints

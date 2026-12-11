@@ -154,3 +154,10 @@ list. With a valid ID, continue resumes all threads and pause still uses the
 process-wide interrupt. A continue request made while running receives
 `notStopped`. A queued continue is tied to the current debugger
 subsession, so it cannot resume a later subsession.
+
+## Disconnect arguments
+
+`disconnect` accepts a request with no `arguments` object. The regression
+checks that the adapter acknowledges it and that an attached debuggee
+resumes and finishes. Default termination after `launch` is tracked
+separately because it changes the debuggee lifecycle.
