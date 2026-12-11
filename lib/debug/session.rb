@@ -155,8 +155,8 @@ module DEBUGGER__
       @ui.remote?
     end
 
-    def stop_stepping? file, line, subsession_id = nil
-      if @bps.has_key? [file, line]
+    def stop_stepping? file, line, subsession_id = nil, tp = nil
+      if (bp = @bps[[file, line]]) && (tp.nil? || bp.suspend_on?(tp))
         true
       elsif subsession_id && @subsession_id != subsession_id
         true
