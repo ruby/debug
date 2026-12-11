@@ -1,15 +1,11 @@
 # DAP conformance
 
-## Phase 0 status
+## Phase 0 inventory
 
-The checked-in schema defines 45 request types, 46 response types including
-the error response, 17 event types, and 42 adapter capability fields. The
-detailed checks in this report cover `initialize`, `setBreakpoints`,
-`stackTrace`, `scopes`, `variables`, `evaluate`, `completions`, `next`,
-`stepIn`, `stepOut`, `stepBack`, `continue`, `pause`, and `disconnect`,
-plus handling for unknown commands. Several of these requests still have
-open cases listed below. A complete request, response, event, and capability
-inventory is pending.
+The [DAP implementation inventory](dap-inventory.md) maps all 45 standard
+requests to their handlers and response definitions, accounts for all 17
+events and 42 adapter capability fields, and records the observed behavior
+of selected requests through the development client.
 
 ## StackTrace
 
@@ -33,8 +29,7 @@ step-back test also checks ID reuse at the same stop and new IDs after the
 replay position changes.
 
 `supportsDelayedStackTraceLoading` is pending verification with multiple
-threads and a client that uses the capability. The full request, response,
-event, and capability inventory remains open.
+threads and a client that uses the capability.
 
 ### Schema coverage
 
