@@ -21,6 +21,8 @@
 ## Debug port
 
 * Debug port for monitoring
+* Track remaining DAP lifecycle, evaluation, and capability decisions in
+  [the Phase 1 conformance notes](dap-conformance.md#phase-1-follow-up-decisions).
 
 ## Tests
 
@@ -31,3 +33,7 @@
 * Isolate the console color tests from scenarios that set `ENV['TERM']` to
   `dumb`. The combined console run can leave coloring disabled for
   `ColorTest#test_colored_inspect_color_objects_if_use_colorize`.
+* Investigate if it recurs: Ruby 4.0.10 once reported a Bus Error while
+  requiring `server_dap.rb` in `DAPOverwrittenClassMethod`. The same test
+  passed in the subsequent full schema-enabled protocol run and in isolation.
+  The crash happened during the handshake, before the first breakpoint reply.
