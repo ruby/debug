@@ -43,3 +43,37 @@ debuggee, including the consistency of frame IDs across requests.
 - The console suite had one color test failure and one existing omission.
   The color test's dependency on the suite's `TERM` setting is tracked in
   [TODO.md](TODO.md) separately from the DAP change.
+
+## Array variables
+
+[`VariablesArguments`](debugAdapterProtocol.json) defines the filter and
+paging behavior. Array child counts include `#class`, instance variables,
+and actual indexed elements, including elements whose value is `nil`.
+
+| Case | Actual before the fix | Expected |
+| --- | --- | --- |
+| Omitted `filter` | Returns named children only | Returns named and indexed children |
+| Omitted or zero `count` with a nonzero `start` | Omitted count can extend the page past the end, and zero count returns an empty page | Returns the remaining children |
+| Indexed page past the end | Returns synthetic entries with `nil` values | Returns only existing children |
+| Named page | Ignores `start` and `count` | Pages through named children |
+| Array `namedVariables` | Omits `#class`, and an empty Array may have no reference | Includes `#class` and exposes it for empty Arrays |
+| Indexed filter for an object with no indexed children | May call `size` and `[]` | Returns an empty list |
+
+The Array regression runs through the protocol test harness. A separate Unix
+socket session through `misc/dap-client.rb` omitted `supportsVariablePaging`
+in `initialize` and retrieved unfiltered and paged Arrays. It also checked a
+two-element page at the end of a 100,000-element Array and empty indexed
+results for a Hash, a String, and an object with an overriding `[]`.
+
+The full protocol and test support run completed with 85 tests, no failures
+or errors, and three existing omissions. The raw hover fixtures were updated
+to reflect bounded pages and references for empty Arrays.
+
+Follow-up observations from that session
+
+- A Hash with one entry advertised one named child and returned two, including
+  `#class`.
+- A truncated String advertised three named children and returned four,
+  including `#dump`.
+- An ordinary object with one instance variable advertised and returned two
+  named children.

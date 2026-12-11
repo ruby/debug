@@ -626,6 +626,15 @@ module DEBUGGER__
           fail_response req
         end
       when 'variables'
+        arguments = req['arguments'] || {}
+        valid_page = %w[start count].all? do |key|
+          value = arguments.fetch(key, 0)
+          Integer === value && value >= 0
+        end
+        unless valid_page
+          return fail_response req, message: 'start and count must be non-negative integers'
+        end
+
         varid = req.dig('arguments', 'variablesReference')
         if ref = @var_map[varid]
           case ref[0]
@@ -910,48 +919,41 @@ module DEBUGGER__
       when :variable
         vid = args.shift
         obj = @var_map[vid]
-        if obj
-          case req.dig('arguments', 'filter')
-          when 'indexed'
-            start = req.dig('arguments', 'start') || 0
-            count = req.dig('arguments', 'count') || obj.size
-            vars = (start ... (start + count)).map{|i|
-              variable(i.to_s, obj[i])
+        if Array === obj
+          vars = array_variables(obj, req.fetch('arguments'))
+        elsif obj && req.dig('arguments', 'filter') != 'indexed'
+          vars = []
+
+          case obj
+          when Hash
+            vars = obj.map{|k, v|
+              variable(value_inspect(k), v,)
             }
-          else
-            vars = []
+          when Struct
+            vars = obj.members.map{|m|
+              variable(m, obj[m])
+            }
+          when String
+            vars = [
+              variable('#length', obj.length),
+              variable('#encoding', obj.encoding),
+            ]
+            printed_str = value_inspect(obj)
+            vars << variable('#dump', NaiveString.new(obj)) if printed_str.end_with?('...')
+          when Class, Module
+            vars << variable('%ancestors', obj.ancestors[1..])
+          when Range
+            vars = [
+              variable('#begin', obj.begin),
+              variable('#end', obj.end),
+            ]
+          end
 
-            case obj
-            when Hash
-              vars = obj.map{|k, v|
-                variable(value_inspect(k), v,)
-              }
-            when Struct
-              vars = obj.members.map{|m|
-                variable(m, obj[m])
-              }
-            when String
-              vars = [
-                variable('#length', obj.length),
-                variable('#encoding', obj.encoding),
-              ]
-              printed_str = value_inspect(obj)
-              vars << variable('#dump', NaiveString.new(obj)) if printed_str.end_with?('...')
-            when Class, Module
-              vars << variable('%ancestors', obj.ancestors[1..])
-            when Range
-              vars = [
-                variable('#begin', obj.begin),
-                variable('#end', obj.end),
-              ]
-            end
-
-            unless NaiveString === obj
-              vars += M_INSTANCE_VARIABLES.bind_call(obj).sort.map{|iv|
-                variable(iv, M_INSTANCE_VARIABLE_GET.bind_call(obj, iv))
-              }
-              vars.unshift variable('#class', M_CLASS.bind_call(obj))
-            end
+          unless NaiveString === obj
+            vars += M_INSTANCE_VARIABLES.bind_call(obj).sort.map{|iv|
+              variable(iv, M_INSTANCE_VARIABLE_GET.bind_call(obj, iv))
+            }
+            vars.unshift variable('#class', M_CLASS.bind_call(obj))
           end
         end
         event! :protocol_result, :variable, req, variables: (vars || []), tid: self.id
@@ -1075,6 +1077,25 @@ module DEBUGGER__
       variable nil, r
     end
 
+    def array_variables(array, arguments)
+      filter = arguments['filter']
+      names = filter == 'indexed' ? [] : ['#class', *M_INSTANCE_VARIABLES.bind_call(array).sort]
+      start = arguments.fetch('start', 0)
+      count = arguments.fetch('count', 0)
+      finish = names.size + (filter == 'named' ? 0 : array.size)
+      finish = [finish, start + count].min if count > 0
+
+      (start...finish).map do |index|
+        if name = names[index]
+          value = name == '#class' ? M_CLASS.bind_call(array) : M_INSTANCE_VARIABLE_GET.bind_call(array, name)
+          variable(name, value)
+        else
+          offset = index - names.size
+          variable(offset.to_s, array[offset])
+        end
+      end
+    end
+
     def type_name obj
       klass = M_CLASS.bind_call(obj)
 
@@ -1123,7 +1144,7 @@ module DEBUGGER__
     def variable name, obj
       case obj
       when Array
-        variable_ name, obj, indexedVariables: obj.size
+        variable_ name, obj, indexedVariables: obj.size, namedVariables: 1 # #class
       when Hash
         variable_ name, obj, namedVariables: obj.size
       when String
