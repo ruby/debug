@@ -1027,7 +1027,7 @@ module DEBUGGER__
             detail: detail,
             start: cursor_offset - length + 1,
             length: length,
-          }
+          }.compact
         }
 
       else

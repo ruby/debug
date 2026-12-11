@@ -127,6 +127,8 @@ negotiated coordinate bases remain open.
 For clients identifying themselves as VS Code, the adapter sends the
 completion start offset in the zero-based form used by the Debug Console.
 The same completion request is tested for both coordinate conventions.
+Method completion candidates omit `detail` when there is no description
+because the schema permits a string for this optional field.
 
 ## Thread routing for inspection
 
