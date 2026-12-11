@@ -49,7 +49,7 @@ module DEBUGGER__
       end
     end
 
-    def attach_to_dap_server(initialize_arguments: {})
+    def attach_to_dap_server(initialize_arguments: {}, initialize_only: false)
       @sock = Socket.unix @remote_info.sock_path
       @seq = 1
       @reader_thread = Thread.new do
@@ -65,6 +65,7 @@ module DEBUGGER__
           msg = msg.merge(arguments: msg[:arguments].merge(initialize_arguments))
         end
         send(**msg)
+        break if initialize_only
       end
     end
 

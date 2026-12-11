@@ -183,4 +183,11 @@ offset remains zero-based.
 
 The regressions verify the actual breakpoint location by evaluating a local
 at the stop, and compare the returned coordinates and completion edits.
-`pathFormat` negotiation and the remaining client capabilities are pending.
+The remaining client capabilities are pending.
+
+## Path format negotiation
+
+`initialize` defaults to the native `path` format. Requests for `uri` or
+another unsupported format now receive an error before the adapter
+announces `initialized`. The transport closes after the failed handshake,
+and the debuggee remains available for a new connection using native paths.
