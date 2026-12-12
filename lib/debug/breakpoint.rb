@@ -228,9 +228,9 @@ module DEBUGGER__
       @path = iseq.absolute_path
 
       @key = [@path, @line].freeze
-      SESSION.rehash_bps
       setup
       enable
+      SESSION.rehash_bps
 
       if @pending && !@oneshot
         DEBUGGER__.info "#{self} is activated."
