@@ -197,7 +197,8 @@ module DEBUGGER__
 
     private def condition_met? tp
       met, depth = Thread.current[:DEBUGGER__line_bp_cond]&.delete(self)
-      if depth == DEBUGGER__.frame_depth
+      # frame_depth can build a backtrace, so only call it for a cached result.
+      if depth && depth == DEBUGGER__.frame_depth
         met
       elsif @cond
         safe_eval(tp.binding, @cond)
