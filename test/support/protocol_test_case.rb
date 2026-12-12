@@ -1,6 +1,7 @@
 require 'net/http'
 require 'uri'
 require 'digest/sha1'
+require 'set'
 
 require_relative 'test_case'
 require_relative 'dap_utils'
