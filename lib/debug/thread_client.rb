@@ -341,7 +341,7 @@ module DEBUGGER__
 
       if SUPPORT_TARGET_THREAD
         @step_tp = TracePoint.new(*events){|tp|
-          if SESSION.stop_stepping? tp.path, tp.lineno, subsession_id
+          if SESSION.stop_stepping? tp.path, tp.lineno, subsession_id, tp
             tp.disable
             next
           end
@@ -361,7 +361,7 @@ module DEBUGGER__
       else
         @step_tp = TracePoint.new(*events){|tp|
           next if thread != Thread.current
-          if SESSION.stop_stepping? tp.path, tp.lineno, subsession_id
+          if SESSION.stop_stepping? tp.path, tp.lineno, subsession_id, tp
             tp.disable
             next
           end

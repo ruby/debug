@@ -98,6 +98,7 @@ module DEBUGGER__
     def initialize
       @ui = nil
       @sr = SourceRepository.new
+      @realpaths = {} # path => File.realpath(path), for #stop_stepping?
       @bps = {} # bp.key => bp
                 #   [file, line] => LineBreakpoint
                 #   "Error" => CatchBreakpoint
@@ -154,13 +155,26 @@ module DEBUGGER__
       @ui.remote?
     end
 
-    def stop_stepping? file, line, subsession_id = nil
-      if @bps.has_key? [file, line]
+    def stop_stepping? file, line, subsession_id = nil, tp = nil
+      bp = @bps[[file, line]] || (tp && @bps[[realpath(file), line]])
+      if bp && (tp.nil? || bp.suspend_on?(tp))
         true
       elsif subsession_id && @subsession_id != subsession_id
         true
       else
         false
+      end
+    end
+
+    # A line breakpoint is registered under the path of its ISeq, which is the
+    # real path of the file, but a trace point reports the path the file was
+    # loaded by. These differ when that path goes through a symlink, such as
+    # /var, which is /private/var on macOS.
+    private def realpath path
+      return path unless String === path && File.absolute_path?(path) # not "(eval at ...)"
+
+      @realpaths.fetch(path) do
+        @realpaths[path] = File.realpath(path) rescue path
       end
     end
 
