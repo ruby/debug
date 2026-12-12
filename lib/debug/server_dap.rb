@@ -615,8 +615,16 @@ module DEBUGGER__
       true
     end
 
+    def dap_references
+      @dap_references ||= DAPReferences.new
+    end
+
     def event type, *args
       case type
+      when :subsession_entered
+        @dap_references&.start_stop
+      when :subsession_leaving, :replay_position_changed
+        @dap_references&.invalidate_stop
       when :load
         file_path, reloaded = *args
 
@@ -729,7 +737,7 @@ module DEBUGGER__
     include GlobalVariablesHelper
 
     private def dap_references
-      @dap_references ||= DAPReferences.new
+      @ui.dap_references
     end
 
     def find_waiting_tc id

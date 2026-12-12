@@ -308,7 +308,7 @@ module DEBUGGER__
 
       when :suspend
         if ev_args.first == :replay
-          @dap_references&.invalidate_stop
+          @ui.event :replay_position_changed
         else
           enter_subsession
         end
@@ -1718,7 +1718,7 @@ module DEBUGGER__
     end
 
     private def enter_subsession
-      @dap_references&.start_stop
+      @ui.event :subsession_entered
       @subsession_id += 1
       if !@subsession_stack.empty?
         DEBUGGER__.debug{ "Enter subsession (nested #{@subsession_stack.size})" }
@@ -1737,7 +1737,7 @@ module DEBUGGER__
 
       if @subsession_stack.empty?
         DEBUGGER__.debug{ "Leave subsession" }
-        @dap_references&.invalidate_stop
+        @ui.event :subsession_leaving
         @process_group.unlock
         restart_all_threads
       else
