@@ -161,6 +161,8 @@ module DEBUGGER__
       @dap_variable_types = arguments['supportsVariableType'] == true
       @dap_line_base = arguments['linesStartAt1'] == false ? 0 : 1
       @dap_column_base = arguments['columnsStartAt1'] == false ? 0 : 1
+      @dap_line_breakpoint_ids = {}.compare_by_identity
+      @next_dap_line_breakpoint_id = 0
 
       # capability
       send_response(req,
@@ -408,33 +410,7 @@ module DEBUGGER__
         end
 
       when 'setBreakpoints'
-        req_path = args.dig('source', 'path')
-        path = UI_DAP.local_to_remote_path(req_path)
-        breakpoints = args['breakpoints']
-        if path
-          valid_lines = breakpoints.all? do |bp|
-            line = bp['line']
-            Integer === line && line >= dap_line_base
-          end
-          unless valid_lines
-            return send_response req, success: false, message: 'Invalid breakpoint line'
-          end
-
-          SESSION.clear_line_breakpoints path
-
-          bps = []
-          breakpoints.each{|bp|
-            line = bp['line'] - dap_line_base + 1
-            if cond = bp['condition']
-              bps << SESSION.add_line_breakpoint(path, line, cond: cond)
-            else
-              bps << SESSION.add_line_breakpoint(path, line)
-            end
-          }
-          send_response req, breakpoints: (bps.map do |bp| {verified: true,} end)
-        else
-          send_response req, breakpoints: (breakpoints.map do |bp| {verified: false, message: "#{req_path} could not be located; specify source location in launch.json with \"localfsMap\" or \"localfs\""} end)
-        end
+        set_dap_line_breakpoints(req, args)
 
       when 'setExceptionBreakpoints'
         if Hash === args
@@ -619,6 +595,51 @@ module DEBUGGER__
       @dap_references ||= DAPReferences.new
     end
 
+    private def set_dap_line_breakpoints(req, args)
+      source = args['source'] if Hash === args
+      requested_path = source['path'] if Hash === source
+      breakpoints = args['breakpoints'] if Hash === args
+      unless Array === breakpoints && breakpoints.all? { |bp|
+        Hash === bp && Integer === bp['line'] && bp['line'] >= dap_line_base &&
+          (bp['condition'].nil? || String === bp['condition'])
+      }
+        return send_response req, success: false, message: 'Invalid line breakpoint arguments'
+      end
+
+      path = UI_DAP.local_to_remote_path(requested_path) if String === requested_path
+      unless path
+        message = "#{requested_path} could not be located; specify source location in launch.json with \"localfsMap\" or \"localfs\""
+        return send_response req, breakpoints: breakpoints.map { {verified: false, message: message} }
+      end
+
+      # Send the response before a load can publish a change for its IDs.
+      SESSION.synchronize_line_breakpoints do
+        SESSION.clear_line_breakpoints path
+        @dap_line_breakpoint_ids.delete_if { |bp, _| bp.deleted? }
+
+        results = breakpoints.map do |spec|
+          line = spec['line'] - dap_line_base + 1
+          bp = SESSION.add_line_breakpoint(path, line, cond: spec['condition'])
+          if LineBreakpoint === bp
+            id = @next_dap_line_breakpoint_id += 1
+            @dap_line_breakpoint_ids[bp] = id
+            dap_line_breakpoint(bp, id)
+          else
+            {verified: false, message: 'Could not set a breakpoint at this location'}
+          end
+        end
+        send_response req, breakpoints: results
+      end
+    end
+
+    private def dap_line_breakpoint(bp, id)
+      if bp&.iseq && bp.enabled?
+        {id: id, verified: true, line: bp.line - 1 + dap_line_base}
+      else
+        {id: id, verified: false}
+      end
+    end
+
     def event type, *args
       case type
       when :subsession_entered
@@ -634,6 +655,12 @@ module DEBUGGER__
                      source: {
                        path: file_path,
                      }
+        end
+      when :line_breakpoint_changed
+        previous, bp = args
+        if id = @dap_line_breakpoint_ids&.delete(previous)
+          @dap_line_breakpoint_ids[bp] = id if bp
+          send_event 'breakpoint', reason: 'changed', breakpoint: dap_line_breakpoint(bp, id)
         end
       when :suspend_bp
         _i, bp, tid = *args

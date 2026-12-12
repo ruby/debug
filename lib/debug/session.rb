@@ -99,6 +99,7 @@ module DEBUGGER__
       @ui = nil
       @sr = SourceRepository.new
       @realpaths = {} # path => File.realpath(path), for #stop_stepping?
+      @line_breakpoint_lock = Mutex.new
       @bps = {} # bp.key => bp
                 #   [file, line] => LineBreakpoint
                 #   "Error" => CatchBreakpoint
@@ -1771,35 +1772,47 @@ module DEBUGGER__
 
     ## event
 
+    def synchronize_line_breakpoints(&block)
+      @line_breakpoint_lock.synchronize(&block)
+    end
+
     def on_load iseq, src
       DEBUGGER__.info "Load #{iseq.absolute_path || iseq.path}"
 
       file_path, reloaded = @sr.add(iseq, src)
       @ui.event :load, file_path, reloaded
 
-      # check breakpoints
-      if file_path
-        @bps.find_all do |_key, bp|
-          LineBreakpoint === bp && bp.path_is?(file_path) && (iseq.first_lineno..iseq.last_line).cover?(bp.line)
-        end.each do |_key, bp|
-          if !bp.iseq
-            bp.try_activate iseq
-          elsif reloaded
-            @bps.delete bp.key # to allow duplicate
+      synchronize_line_breakpoints do
+        update_line_breakpoints(iseq, file_path, reloaded)
+      end
+    end
 
-            # When we delete a breakpoint from the @bps hash, we also need to deactivate it or else its tracepoint event
-            # will continue to be enabled and we'll suspend on ghost breakpoints
-            bp.delete
+    private def update_line_breakpoints(iseq, file_path, reloaded)
+      @bps.values.select do |bp|
+        next false unless LineBreakpoint === bp
 
-            nbp = LineBreakpoint.copy(bp, iseq)
-            add_bp nbp
-          end
+        if file_path
+          bp.path_is?(file_path) && (iseq.first_lineno..iseq.last_line).cover?(bp.line)
+        else
+          !bp.iseq && bp.path_is?(iseq.absolute_path || iseq.path)
         end
-      else # !file_path => file_path is not existing
-        @bps.find_all do |_key, bp|
-          LineBreakpoint === bp && !bp.iseq && DEBUGGER__.compare_path(bp.path, (iseq.absolute_path || iseq.path))
-        end.each do |_key, bp|
+      end.each do |bp|
+        unless @bps[bp.key].equal?(bp)
+          @ui.event :line_breakpoint_changed, bp, nil
+          next
+        end
+
+        if !bp.iseq
           bp.try_activate iseq
+          if bp.iseq
+            replacement = bp if @bps[bp.key].equal?(bp)
+            @ui.event :line_breakpoint_changed, bp, replacement
+          end
+        elsif reloaded
+          @bps.delete bp.key
+          bp.delete
+          replacement = add_bp LineBreakpoint.copy(bp, iseq)
+          @ui.event :line_breakpoint_changed, bp, replacement
         end
       end
     end
