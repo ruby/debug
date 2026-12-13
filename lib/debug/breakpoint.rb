@@ -60,14 +60,16 @@ module DEBUGGER__
     end
 
     def suspend
+      prepare_suspend
+      ThreadClient.current.on_breakpoint @tp, self
+    end
+
+    def prepare_suspend(auto_continue: true)
       if @command
         provider, pre_cmds, do_cmds = @command
-        nonstop = true if do_cmds
         cmds = [*pre_cmds&.split(';;'), *do_cmds&.split(';;')]
-        SESSION.add_preset_commands provider, cmds, kick: false, continue: nonstop
+        SESSION.add_preset_commands provider, cmds, kick: false, continue: auto_continue && !!do_cmds
       end
-
-      ThreadClient.current.on_breakpoint @tp, self
     end
 
     def to_s
@@ -132,7 +134,69 @@ module DEBUGGER__
   end
 
   class LineBreakpoint < Breakpoint
-    attr_reader :path, :line, :iseq, :cond, :oneshot, :hook_call, :command
+    attr_reader :path, :line, :iseq, :cond, :oneshot, :hook_call, :command, :location_key
+
+    class Hook
+      attr_reader :iseq, :event
+
+      def initialize(iseq, event, line)
+        @iseq, @event, @line = iseq, event, line
+        @breakpoints = []
+        @tp = TracePoint.new(event) do |tp|
+          hits = breakpoints_for_stop(tp)
+          next if hits.empty?
+
+          hits.each { |bp| bp.delete_on_hit if bp.oneshot? }
+          auto_continue = hits.all? { |bp| bp.command && bp.command[2] }
+          hits.each { |bp| bp.prepare_suspend(auto_continue: auto_continue) }
+          primary = hits.find { |bp| !bp.deleted? && bp.owner.nil? } || hits.first
+          ThreadClient.current.on_breakpoint(tp, primary, breakpoints: hits)
+        end
+      end
+
+      def add(bp)
+        @breakpoints = @breakpoints + [bp]
+        return if @tp.enabled?
+
+        if @event == :line
+          @tp.enable(target: @iseq, target_line: @line)
+        else
+          @tp.enable(target: @iseq)
+        end
+      end
+
+      def remove(bp)
+        @breakpoints = @breakpoints - [bp]
+        @tp.disable if empty?
+      end
+
+      def empty?
+        @breakpoints.empty?
+      end
+
+      def suspend_on?(tp)
+        return @breakpoints.any? { |bp| !bp.deleted? } if @breakpoints.none?(&:cond)
+
+        hits = matching_breakpoints(tp)
+        # Reuse the conditions checked by the step's TracePoint.
+        depth = DEBUGGER__.frame_depth - 1
+        (Thread.current[:DEBUGGER__line_bp_hits] ||= {}.compare_by_identity)[self] = [hits, depth]
+        !hits.empty?
+      end
+
+      private def breakpoints_for_stop(tp)
+        hits, depth = Thread.current[:DEBUGGER__line_bp_hits]&.delete(self)
+        if depth && depth == DEBUGGER__.frame_depth
+          hits & @breakpoints
+        else
+          matching_breakpoints(tp)
+        end
+      end
+
+      private def matching_breakpoints(tp)
+        @breakpoints.select { |bp| !bp.deleted? && bp.condition_met?(tp) }
+      end
+    end
 
     def self.copy bp, root_iseq
       nbp = LineBreakpoint.new bp.path, bp.line,
@@ -152,74 +216,49 @@ module DEBUGGER__
       @iseq = nil
       @type = nil
 
-      @key = [path, @line].freeze
-
-      super(cond, command, path, owner: owner)
+      super(cond, command, path, do_enable: false, owner: owner)
+      update_key
 
       try_activate unless skip_activate
       @pending = !@iseq
     end
 
     def setup
-      return unless @type
-
-      @tp = TracePoint.new(@type) do |tp|
-        next unless condition_met? tp
-        delete if @oneshot
-        suspend
-      end
     end
 
-    # Whether this breakpoint suspends on the event of +tp+.
-    #
-    # A step (next, step, finish) gives up when it reaches a breakpoint, so it
-    # asks this first: a breakpoint that is bound to another event or whose
-    # condition is false does not stop, and the step has to go on.
-    #
-    # The step's trace point runs before this breakpoint's for the same event,
-    # so the condition result is kept for it: a condition with side effects
-    # (a hit counter, for example) is evaluated only once. The result is
-    # tagged with the frame depth, so it is not used for another event if
-    # this breakpoint's trace point does not run for this one.
-    def suspend_on? tp
-      return false unless tp.event == @type && @tp&.enabled?
-      # The trace point is enabled for @iseq only, so another ISeq on the same
-      # line (a block, for example) does not trigger it.
-      return false unless DEBUGGER__.capture_frames(__dir__).first&.iseq&.same_iseq?(@iseq)
-      return true unless @cond
-
-      met = safe_eval(tp.binding, @cond) ? true : false
-      # Called from the step's trace point through Session#stop_stepping?,
-      # one frame deeper than #condition_met? is called from ours.
-      depth = DEBUGGER__.frame_depth - 1
-      (Thread.current[:DEBUGGER__line_bp_cond] ||= {}.compare_by_identity)[self] = [met, depth]
-      met
+    # A signal handler can hit this but cannot take the lock, so the session thread releases the hook.
+    def delete_on_hit
+      @deleted = true
     end
 
-    private def condition_met? tp
-      met, depth = Thread.current[:DEBUGGER__line_bp_cond]&.delete(self)
-      # frame_depth can build a backtrace, so only call it for a cached result.
-      if depth && depth == DEBUGGER__.frame_depth
-        met
-      elsif @cond
-        safe_eval(tp.binding, @cond)
-      else
-        true
-      end
+    def condition_met?(tp)
+      !@cond || safe_eval(tp.binding, @cond)
+    end
+
+    private def update_key
+      @location_key = [@path, @line].freeze
+      @key = @owner ? [@path, @line, @owner].freeze : @location_key
+    end
+
+    def enabled?
+      !!@hook
     end
 
     def enable
       return unless @iseq
 
-      if @type == :line
-        @tp.enable(target: @iseq, target_line: @line)
-      else
-        @tp.enable(target: @iseq)
+      SESSION.synchronize_line_breakpoints do
+        @hook ||= SESSION.add_line_breakpoint_hook(self, @type)
       end
+    end
 
-    rescue ArgumentError
-      puts @iseq.disasm # for debug
-      raise
+    def disable
+      SESSION.synchronize_line_breakpoints do
+        if @hook
+          SESSION.remove_line_breakpoint_hook(self, @hook)
+          @hook = nil
+        end
+      end
     end
 
     def activate iseq, event, line
@@ -228,8 +267,7 @@ module DEBUGGER__
       @line = line
       @path = iseq.absolute_path
 
-      @key = [@path, @line].freeze
-      setup
+      update_key
       enable
       SESSION.rehash_bps
 

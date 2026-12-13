@@ -44,6 +44,64 @@ module DEBUGGER__
     end
   end
 
+  class OverlappingDAPLineBreakpointsTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+      1| $console_hits = $dap_hits = 0
+      2| (1..7).each do |i|
+      3|   before_breakpoint = i
+      4|   at_breakpoint = i
+      5| end
+    RUBY
+
+    def test_console_breakpoint_can_be_registered_first
+      check_overlapping_breakpoints(console_first: true)
+    end
+
+    def test_dap_breakpoint_can_be_registered_first
+      check_overlapping_breakpoints(console_first: false)
+    end
+
+    private
+
+    def check_overlapping_breakpoints(console_first:)
+      run_protocol_scenario PROGRAM, cdp: false do
+        add_console_breakpoint if console_first
+        response = send_dap_request 'setBreakpoints', source: {path: temp_file_path},
+                                    breakpoints: [
+                                      {line: 4, condition: '($dap_hits += 1) && i >= 3'},
+                                      {line: 3, condition: 'i == 4'},
+                                    ]
+        shared, before = response.dig(:body, :breakpoints)
+        assert_equal true, shared.fetch(:verified)
+        add_console_breakpoint unless console_first
+
+        assert_stop req_continue, line: 4, iteration: 2
+        assert_stop req_continue, line: 4, iteration: 3, ids: [shared.fetch(:id)]
+        assert_stop req_continue, line: 3, iteration: 4, ids: [before.fetch(:id)]
+        assert_stop req_step, line: 4, iteration: 4, ids: [shared.fetch(:id)]
+        assert_eval_result 'watch', '[$console_hits, $dap_hits]', {type: 'Array', value: '[4, 4]'}, 0
+
+        send_dap_request 'setBreakpoints', source: {path: temp_file_path}, breakpoints: []
+        assert_stop req_continue, line: 4, iteration: 6
+        assert_eval_result 'watch', '[$console_hits, $dap_hits]', {type: 'Array', value: '[6, 4]'}, 0
+        req_terminate_debuggee
+      end
+    end
+
+    def add_console_breakpoint
+      send_dap_request 'evaluate', expression: ',break 4 if: ($console_hits += 1) && i.even?', context: 'repl'
+      assert_line_num 1
+    end
+
+    def assert_stop(stop, line:, iteration:, ids: nil)
+      assert_dap_response :StoppedEvent, stop
+      assert_equal 'breakpoint', stop.dig(:body, :reason)
+      assert_equal ids, stop.dig(:body, :hitBreakpointIds)
+      assert_line_num line
+      assert_eval_result 'watch', 'i', {type: 'Integer', value: iteration.to_s}, 0
+    end
+  end
+
   class BreakTest2 < ProtocolTestCase
     def program path
       <<~RUBY

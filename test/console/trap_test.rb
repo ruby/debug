@@ -24,6 +24,24 @@ module DEBUGGER__
       end
     end
 
+    def test_debugger_in_trap_handler
+      debug_code %q{
+        1| trap(:USR1){
+        2|   debugger
+        3|   _ = 1
+        4| }
+        5| Process.kill(:USR1, Process.pid)
+        6| _ = 2
+      }, remote: false do
+        type 'c'
+        assert_line_num 2
+        type 'b 3'
+        type 'c'
+        assert_line_num 3
+        type 'c'
+      end
+    end
+
     def test_trap_with
       debug_code %q{
         1| trap(:INT){} # Symbol
