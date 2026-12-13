@@ -232,10 +232,10 @@ and the debuggee remains available for a new connection using native paths.
   on how process ownership and VS Code Stop should determine the default.
   `suspendDebuggee` is unadvertised. Keeping a process suspended without a
   client needs a reconnect and ownership policy.
-- DAP exception replacement and CUI `catch` use the same breakpoint table,
-  keyed by exception name. Replacement can remove an overlapping CUI catch
-  breakpoint. Track ownership together with disconnect cleanup, which also
-  clears entries from the shared table.
+- DAP line and exception replacement and connection cleanup remove only
+  breakpoints owned by that DAP connection. Line breakpoint replacement on
+  reload retains its owner. The breakpoint table still has one entry per
+  key, so registering an already occupied location or exception is a duplicate.
 - The checked-in `ErrorResponse` schema requires a body even though its
   description makes structured error details optional. Reconcile the schema
   and client expectations before changing the existing error envelope.

@@ -1513,8 +1513,8 @@ module DEBUGGER__
       request_tc [:breakpoint, :watch, expr[:sig], cond, cmd, path]
     end
 
-    def add_catch_breakpoint pat, cond: nil
-      bp = CatchBreakpoint.new(pat, cond: cond)
+    def add_catch_breakpoint pat, cond: nil, owner: nil
+      bp = CatchBreakpoint.new(pat, cond: cond, owner: owner)
       add_bp bp
     end
 
@@ -1532,32 +1532,22 @@ module DEBUGGER__
       @ui.puts e.message
     end
 
-    def clear_breakpoints(&condition)
-      @bps.delete_if do |k, bp|
-        if condition.call(k, bp)
+    def clear_breakpoints(owner)
+      @bps.delete_if do |_k, bp|
+        if bp.owner.equal?(owner) && (!block_given? || yield(bp))
           bp.delete
           true
         end
       end
     end
 
-    def clear_line_breakpoints path
+    def clear_line_breakpoints path, owner:
       path = resolve_path(path)
-      clear_breakpoints do |k, bp|
+      clear_breakpoints(owner) do |bp|
         bp.is_a?(LineBreakpoint) && bp.path_is?(path)
       end
     rescue Errno::ENOENT
       # just ignore
-    end
-
-    def clear_catch_breakpoints *exception_names
-      clear_breakpoints do |k, bp|
-        bp.is_a?(CatchBreakpoint) && exception_names.include?(k[1])
-      end
-    end
-
-    def clear_all_breakpoints
-      clear_breakpoints{true}
     end
 
     def add_iseq_breakpoint iseq, **kw

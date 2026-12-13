@@ -73,7 +73,60 @@ module DEBUGGER__
       end
     end
 
+    def test_dap_replacement_and_disconnect_preserve_console_breakpoints
+      program = <<~'RUBY'
+        1| binding.b do: 'break 3 ;; break 6 if: ($console_line_hit = true) && false ;; catch RuntimeError if: ($console_catch_hit = true) && false'
+        2| binding.b
+        3| value = 1
+        4| value += 1
+        5| raise 'caught' rescue nil
+        6| puts "breakpoint conditions: #{!!$console_line_hit} #{!!$console_catch_hit} #{!!$dap_hit}"
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'setExceptionBreakpoints', filters: []
+        req_continue
+        assert_line_num 2
+
+        response = send_dap_request 'setBreakpoints', source: {path: temp_file_path},
+                                    breakpoints: [{line: 3}, {line: 4, condition: '($dap_hit = true) && false'}]
+        assert_equal true, response.dig(:body, :breakpoints, 1, :verified)
+        send_dap_request 'setExceptionBreakpoints', filters: ['RuntimeError']
+
+        stop = req_continue
+        assert_equal 'breakpoint', stop.dig(:body, :reason)
+        assert_line_num 3
+
+        req_dap_disconnect(terminate_debuggee: false)
+        assert_equal 'breakpoint conditions: true true false', debuggee_output('breakpoint conditions:')
+      end
+    end
+
+    def test_reconnect_after_socket_close_does_not_keep_dap_breakpoints
+      program = <<~'RUBY'
+        1| STDIN.gets
+        2| puts "stale breakpoint: #{!!$stale_breakpoint}"
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        req_add_breakpoint 2, cond: '($stale_breakpoint = true) && false'
+        assert_line_num 1
+        close_reader
+        attach_to_dap_server
+        assert_reattached
+        @remote_info.w.puts 'resume'
+        assert_equal 'stale breakpoint: false', debuggee_output('stale breakpoint:')
+      end
+    end
+
     private
+
+    def debuggee_output(prefix)
+      Timeout.timeout(TIMEOUT_SEC) do
+        until line = @remote_info.debuggee_backlog.find { |entry| entry.start_with?(prefix) }
+          sleep 0.01
+        end
+        line.chomp
+      end
+    end
 
     def suspend_debugee
       send_dap_request "pause", threadId: 1

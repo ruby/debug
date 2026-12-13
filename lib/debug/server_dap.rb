@@ -322,6 +322,9 @@ module DEBUGGER__
       while req = recv_request
         process_request(req)
       end
+      clear_dap_breakpoints
+    rescue Errno::ECONNRESET
+      clear_dap_breakpoints
     ensure
       send_event :terminated unless @sock.closed?
     end
@@ -362,10 +365,13 @@ module DEBUGGER__
         { verified: false, message: "breakMode #{mode.inspect} is not supported (only \"always\")" }
       else
         bps = names.map{|name|
-          @exception_option_names << name
-          SESSION.add_catch_breakpoint name
+          SESSION.add_catch_breakpoint name, owner: @sock
         }
-        { verified: true, message: bps.map(&:inspect).join(', ') }
+        if bps.all?
+          { verified: true, message: bps.map(&:inspect).join(', ') }
+        else
+          { verified: false, message: 'Could not set every requested exception breakpoint' }
+        end
       end
     end
 
@@ -428,9 +434,9 @@ module DEBUGGER__
           bp =
             case filter_id
             when 'any'
-              SESSION.add_catch_breakpoint 'Exception', cond: cond
+              SESSION.add_catch_breakpoint 'Exception', cond: cond, owner: @sock
             when 'RuntimeError'
-              SESSION.add_catch_breakpoint 'RuntimeError', cond: cond
+              SESSION.add_catch_breakpoint 'RuntimeError', cond: cond, owner: @sock
             else
               nil
             end
@@ -440,25 +446,23 @@ module DEBUGGER__
           }
         }
 
-        # exceptionOptions registers catch breakpoints under arbitrary class
-        # names; remember them so that the next request replaces them.
-        @exception_option_names ||= []
-        SESSION.clear_catch_breakpoints 'Exception', 'RuntimeError', *@exception_option_names
-        @exception_option_names = []
+        SESSION.synchronize_line_breakpoints do
+          SESSION.clear_breakpoints(@sock) { |bp| bp.is_a?(CatchBreakpoint) }
 
-        breakpoints = filters.map {|filter_id|
-          process_filter.call(filter_id)
-        }
+          breakpoints = filters.map {|filter_id|
+            process_filter.call(filter_id)
+          }
 
-        breakpoints += filter_options.map{|bp_info|
-          process_filter.call(bp_info['filterId'], bp_info['condition'])
-        }
+          breakpoints += filter_options.map{|bp_info|
+            process_filter.call(bp_info['filterId'], bp_info['condition'])
+          }
 
-        breakpoints += exception_options.map{|opt|
-          process_exception_option opt
-        }
+          breakpoints += exception_options.map{|opt|
+            process_exception_option opt
+          }
 
-        send_response req, breakpoints: breakpoints
+          send_response req, breakpoints: breakpoints
+        end
 
       when 'disconnect'
         args = {} if args.nil?
@@ -471,7 +475,7 @@ module DEBUGGER__
           return send_response req, success: false, message: 'terminateDebuggee must be a boolean'
         end
 
-        SESSION.clear_all_breakpoints
+        clear_dap_breakpoints
         send_response req
 
         if SESSION.in_subsession?
@@ -595,6 +599,13 @@ module DEBUGGER__
       @dap_references ||= DAPReferences.new
     end
 
+    private def clear_dap_breakpoints
+      SESSION.synchronize_line_breakpoints do
+        SESSION.clear_breakpoints(@sock)
+        @dap_line_breakpoint_ids.clear
+      end
+    end
+
     private def set_dap_line_breakpoints(req, args)
       source = args['source'] if Hash === args
       requested_path = source['path'] if Hash === source
@@ -614,12 +625,12 @@ module DEBUGGER__
 
       # Send the response before a load can publish a change for its IDs.
       SESSION.synchronize_line_breakpoints do
-        SESSION.clear_line_breakpoints path
+        SESSION.clear_line_breakpoints path, owner: @sock
         @dap_line_breakpoint_ids.delete_if { |bp, _| bp.deleted? }
 
         results = breakpoints.map do |spec|
           line = spec['line'] - dap_line_base + 1
-          bp = SESSION.add_line_breakpoint(path, line, cond: spec['condition'])
+          bp = SESSION.add_line_breakpoint(path, line, cond: spec['condition'], owner: @sock)
           if LineBreakpoint === bp
             id = @next_dap_line_breakpoint_id += 1
             @dap_line_breakpoint_ids[bp] = id
