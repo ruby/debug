@@ -234,6 +234,15 @@ module DEBUGGER__
       wait_next_action
     end
 
+    # Ask the session thread; this thread cannot take the lock in a signal handler.
+    def add_line_breakpoint file, line, **kw
+      return if management?
+
+      q = Thread::Queue.new
+      event! :add_line_breakpoint, file, line, kw, q
+      q.pop
+    end
+
     def on_load iseq, eval_src
       wait_reply [:load, iseq, eval_src]
     end
@@ -246,8 +255,8 @@ module DEBUGGER__
       wait_reply [:trace, trace_id, msg]
     end
 
-    def on_breakpoint tp, bp
-      suspend tp.event, tp, bp: bp
+    def on_breakpoint tp, bp, breakpoints: nil
+      suspend tp.event, tp, bp: bp, breakpoints: breakpoints
     end
 
     def on_trap sig
@@ -262,7 +271,7 @@ module DEBUGGER__
       suspend :pause
     end
 
-    def suspend event, tp = nil, bp: nil, sig: nil, postmortem_frames: nil, replay_frames: nil, postmortem_exc: nil
+    def suspend event, tp = nil, bp: nil, breakpoints: nil, sig: nil, postmortem_frames: nil, replay_frames: nil, postmortem_exc: nil
       return if management?
       debug_suspend(event)
 
@@ -306,7 +315,7 @@ module DEBUGGER__
         set_mode :waiting
 
         if bp
-          event! :suspend, :breakpoint, bp.key
+          event! :suspend, :breakpoint, bp.key, breakpoints
         elsif sig
           event! :suspend, :trap, sig
         else

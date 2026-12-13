@@ -674,7 +674,7 @@ module DEBUGGER__
           send_event 'breakpoint', reason: 'changed', breakpoint: dap_line_breakpoint(bp, id)
         end
       when :suspend_bp
-        _i, bp, tid = *args
+        _i, bp, tid, breakpoints = *args
         if bp.kind_of?(CatchBreakpoint)
           reason = 'exception'
           text = bp.description
@@ -683,11 +683,10 @@ module DEBUGGER__
           text = bp ? bp.description : 'temporary bp'
         end
 
-        send_event 'stopped', reason: reason,
-                              description: text,
-                              text: text,
-                              threadId: tid,
-                              allThreadsStopped: true
+        body = {reason: reason, description: text, text: text, threadId: tid, allThreadsStopped: true}
+        ids = breakpoints&.filter_map { |hit| @dap_line_breakpoint_ids[hit] } if @dap_line_breakpoint_ids
+        body[:hitBreakpointIds] = ids if ids && !ids.empty?
+        send_event 'stopped', **body
       when :suspend_trap
         _sig, tid = *args
         send_event 'stopped', reason: 'pause',

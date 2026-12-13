@@ -234,8 +234,11 @@ and the debuggee remains available for a new connection using native paths.
   client needs a reconnect and ownership policy.
 - DAP line and exception replacement and connection cleanup remove only
   breakpoints owned by that DAP connection. Line breakpoint replacement on
-  reload retains its owner. The breakpoint table still has one entry per
-  key, so registering an already occupied location or exception is a duplicate.
+  reload retains its owner. A console line breakpoint and a DAP line
+  breakpoint can share an executable location. Each condition is evaluated
+  once per hit, and a single stop reports the IDs of the matching DAP
+  registrations in `hitBreakpointIds`. Exception registrations still use
+  the exception name as a shared key.
 - The checked-in `ErrorResponse` schema requires a body even though its
   description makes structured error details optional. Reconcile the schema
   and client expectations before changing the existing error envelope.

@@ -41,6 +41,7 @@ $LOADED_FEATURES << File.expand_path(File.join(__dir__, '..', 'debug.rb'))
 require 'debug' # invalidate the $LOADED_FEATURE cache
 
 require 'json' if ENV['RUBY_DEBUG_TEST_UI'] == 'terminal'
+require 'monitor'
 require 'pp'
 
 class RubyVM::InstructionSequence
@@ -99,7 +100,8 @@ module DEBUGGER__
       @ui = nil
       @sr = SourceRepository.new
       @realpaths = {} # path => File.realpath(path), for #stop_stepping?
-      @line_breakpoint_lock = Mutex.new
+      @line_breakpoint_lock = Monitor.new
+      @line_breakpoint_hooks = {} # [file, line] => [LineBreakpoint::Hook]
       @bps = {} # bp.key => bp
                 #   [file, line] => LineBreakpoint
                 #   "Error" => CatchBreakpoint
@@ -157,14 +159,20 @@ module DEBUGGER__
     end
 
     def stop_stepping? file, line, subsession_id = nil, tp = nil
-      bp = @bps[[file, line]] || (tp && @bps[[realpath(file), line]])
-      if bp && (tp.nil? || bp.suspend_on?(tp))
-        true
-      elsif subsession_id && @subsession_id != subsession_id
-        true
+      location = [file, line]
+      if tp
+        hooks = @line_breakpoint_hooks[location] || @line_breakpoint_hooks[[realpath(file), line]]
+        if hooks
+          event = tp.event
+          iseq = DEBUGGER__.capture_frames(__dir__).first&.iseq
+          hook = hooks.find { |candidate| candidate.event == event && iseq&.same_iseq?(candidate.iseq) }
+          return true if hook&.suspend_on?(tp)
+        end
       else
-        false
+        return true if @bps[location] || @line_breakpoint_hooks[location]
       end
+
+      subsession_id ? @subsession_id != subsession_id : false
     end
 
     # A line breakpoint is registered under the path of its ISeq, which is the
@@ -302,6 +310,18 @@ module DEBUGGER__
         return
       end
 
+      # `debugger` can be called in a signal handler, which cannot take the lock.
+      if ev == :add_line_breakpoint
+        file, line, kw, q = ev_args
+        begin
+          add_line_breakpoint file, line, **kw
+        ensure
+          q << true
+        end
+
+        return
+      end
+
       # A protocol query may have been sent to a different stopped thread.
       @tc = tc unless ev == :protocol_result
 
@@ -333,7 +353,8 @@ module DEBUGGER__
         when :breakpoint
           bp, i = bp_index ev_args[1]
           clean_bps unless bp
-          @ui.event :suspend_bp, i, bp, @tc.id
+          ev_args[2]&.each { |hit| hit.delete if hit.deleted? } # see LineBreakpoint#delete_on_hit
+          @ui.event :suspend_bp, i, bp, @tc.id, ev_args[2]
         when :trap
           @ui.event :suspend_trap, sig = ev_args[1], @tc.id
 
@@ -1377,11 +1398,11 @@ module DEBUGGER__
           yield key, bp, i
           i += 1
         else
-          deleted_bps << bp
+          deleted_bps << key
         end
       }
     ensure
-      deleted_bps.each{|bp| @bps.delete bp}
+      deleted_bps.each{|key| @bps.delete(key) if @bps[key]&.deleted?}
     end
 
     def show_bps specific_bp = nil
@@ -1429,17 +1450,18 @@ module DEBUGGER__
     end
 
     def delete_bp arg = nil
-      case arg
-      when nil
-        @bps.each{|key, bp| bp.delete}
-        @bps.clear
-      else
-        del_bp = nil
-        iterate_bps{|key, bp, i| del_bp = bp if i == arg}
-        if del_bp
-          del_bp.delete
-          @bps.delete del_bp.key
-          return [arg, del_bp]
+      synchronize_line_breakpoints do
+        if arg.nil?
+          @bps.each_value(&:delete)
+          @bps.clear
+        else
+          del_bp = nil
+          iterate_bps{|_key, bp, i| del_bp = bp if i == arg}
+          if del_bp
+            del_bp.delete
+            @bps.delete del_bp.key
+            [arg, del_bp]
+          end
         end
       end
     end
@@ -1525,9 +1547,9 @@ module DEBUGGER__
 
     def add_line_breakpoint file, line, **kw
       file = resolve_path(file)
-      bp = LineBreakpoint.new(file, line, **kw)
-
-      add_bp bp
+      synchronize_line_breakpoints do
+        add_bp LineBreakpoint.new(file, line, **kw)
+      end
     rescue Errno::ENOENT => e
       @ui.puts e.message
     end
@@ -1764,6 +1786,33 @@ module DEBUGGER__
 
     def synchronize_line_breakpoints(&block)
       @line_breakpoint_lock.synchronize(&block)
+    end
+
+    def add_line_breakpoint_hook(bp, event)
+      key = bp.location_key
+      hooks = @line_breakpoint_hooks[key] || []
+      hook = hooks.find { |candidate| candidate.event == event && bp.iseq.same_iseq?(candidate.iseq) }
+      unless hook
+        hook = LineBreakpoint::Hook.new(bp.iseq, event, bp.line)
+        hook.add(bp)
+        @line_breakpoint_hooks[key] = hooks + [hook]
+      else
+        hook.add(bp)
+      end
+      hook
+    end
+
+    def remove_line_breakpoint_hook(bp, hook)
+      hook.remove(bp)
+      if hook.empty?
+        key = bp.location_key
+        remaining = @line_breakpoint_hooks.fetch(key) - [hook]
+        if remaining.empty?
+          @line_breakpoint_hooks.delete(key)
+        else
+          @line_breakpoint_hooks[key] = remaining
+        end
+      end
     end
 
     def on_load iseq, src
@@ -2675,7 +2724,7 @@ module Kernel
         ::DEBUGGER__::SESSION.add_preset_commands cmds[0], commands, kick: false, continue: false
       end
     else
-      loc = caller_locations(up_level, 1).first; ::DEBUGGER__.add_line_breakpoint loc.path, loc.lineno + 1, oneshot: true, command: cmds
+      loc = caller_locations(up_level, 1).first; ::DEBUGGER__::ThreadClient.current.add_line_breakpoint loc.path, loc.lineno + 1, oneshot: true, command: cmds
     end
     self
   end
