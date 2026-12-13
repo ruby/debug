@@ -6,10 +6,11 @@ module DEBUGGER__
   class Breakpoint
     include SkipPathHelper
 
-    attr_reader :key, :skip_src
+    attr_reader :key, :skip_src, :owner
 
-    def initialize cond, command, path, do_enable: true
+    def initialize cond, command, path, do_enable: true, owner: nil
       @deleted = false
+      @owner = owner
 
       @cond = cond
       @command = command
@@ -136,12 +137,12 @@ module DEBUGGER__
     def self.copy bp, root_iseq
       nbp = LineBreakpoint.new bp.path, bp.line,
                                cond: bp.cond, oneshot: bp.oneshot, hook_call: bp.hook_call,
-                               command: bp.command, skip_activate: true
+                               command: bp.command, skip_activate: true, owner: bp.owner
       nbp.try_activate root_iseq
       nbp
     end
 
-    def initialize path, line, cond: nil, oneshot: false, hook_call: true, command: nil, skip_activate: false, skip_src: false
+    def initialize path, line, cond: nil, oneshot: false, hook_call: true, command: nil, skip_activate: false, skip_src: false, owner: nil
       @line = line
       @oneshot = oneshot
       @hook_call = hook_call
@@ -153,7 +154,7 @@ module DEBUGGER__
 
       @key = [path, @line].freeze
 
-      super(cond, command, path)
+      super(cond, command, path, owner: owner)
 
       try_activate unless skip_activate
       @pending = !@iseq
@@ -338,12 +339,12 @@ module DEBUGGER__
   class CatchBreakpoint < Breakpoint
     attr_reader :last_exc
 
-    def initialize pat, cond: nil, command: nil, path: nil
+    def initialize pat, cond: nil, command: nil, path: nil, owner: nil
       @pat = pat.freeze
       @key = [:catch, @pat].freeze
       @last_exc = nil
 
-      super(cond, command, path)
+      super(cond, command, path, owner: owner)
     end
 
     def setup
