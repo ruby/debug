@@ -1,0 +1,33 @@
+# Temporary: looks for a load under which the console tests time out on macOS as they do on ruby/ruby's CI.
+name: Investigate macOS load
+
+on:
+  push:
+    branches: [ 'investigate-macos-load**' ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        load: [ 'none', 'cpu', 'pty', 'spawn', 'io', 'cpu pty', 'cpu spawn io pty' ]
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: head
+        bundler-cache: true
+    - name: Set up tests
+      run: |
+        bundle exec rake clobber
+        bundle exec rake compile
+    - name: Run the console tests repeatedly under load
+      run: |
+        bash misc/investigate/load.sh ${{ matrix.load }}
+        bash misc/investigate/repeat.sh 6

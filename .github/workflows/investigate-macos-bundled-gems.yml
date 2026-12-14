@@ -4,7 +4,7 @@ name: Investigate macOS bundled gems
 on:
   workflow_dispatch:
   push:
-    branches: [ 'investigate-macos-**' ]
+    branches: [ 'investigate-macos-bundled-gems**' ]
 
 permissions:
   contents: read
