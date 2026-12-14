@@ -122,6 +122,7 @@ module DEBUGGER__
       @intercepted_sigint_cmd = 'DEFAULT'
       @process_group = ProcessGroup.new
       @subsession_stack = []
+      @deferred_suspends = []
       @subsession_id = 0
 
       @frame_map = {} # for CDP: {id => frame_depth}
@@ -269,7 +270,7 @@ module DEBUGGER__
     end
 
     def pop_event
-      @q_evt.pop
+      (!in_subsession? && @deferred_suspends.shift) || @q_evt.pop
     end
 
     def session_server_main
@@ -294,10 +295,20 @@ module DEBUGGER__
     end
 
     def process_event evt
-      # variable `@internal_info` is only used for test
-      tc, output, ev, @internal_info, *ev_args = evt
+      tc, output, ev, internal_info, *ev_args = evt
 
-      tc.stop_handled if ev == :suspend
+      if ev == :suspend
+        # Nesting another thread's stop would leave the stop being served without a prompt or a reply.
+        if in_subsession? && @subsession_stack.last != tc
+          @deferred_suspends << evt
+          return
+        end
+
+        tc.stop_handled
+      end
+
+      # variable `@internal_info` is only used for test
+      @internal_info = internal_info
 
       output.each{|str| @ui.puts str} if ev != :suspend
 
@@ -1751,7 +1762,7 @@ module DEBUGGER__
         @process_group.lock
       end
 
-      @subsession_stack << true
+      @subsession_stack << @tc
     end
 
     private def leave_subsession type

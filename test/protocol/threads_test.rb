@@ -189,5 +189,33 @@ module DEBUGGER__
       end
     end
   end
+
+  class DAPThreadsStopAtSameBreakpointTest < ProtocolTestCase
+    PROGRAM = <<~PROGRAM
+       1| def work(i)
+       2|   i
+       3| end
+       4|
+       5| workers = 2.times.map do |i|
+       6|   Thread.new { 3.times { work(i) } }
+       7| end
+       8| workers.each(&:join)
+    PROGRAM
+
+    def test_each_stop_is_served_one_at_a_time
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 2
+        stopped = req_continue
+        # One request per stop: validating a response against the schema is slow on a busy machine.
+        6.times do |n|
+          frames = send_dap_request 'stackTrace', threadId: stopped.dig(:body, :threadId), levels: 1
+          assert_equal 2, frames.dig(:body, :stackFrames, 0, :line)
+          stopped = req_continue if n < 5
+        end
+
+        req_terminate_debuggee
+      end
+    end
+  end
 end
 
