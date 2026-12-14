@@ -1,0 +1,55 @@
+# Temporary: reproduces ruby/ruby's "make test-bundled-gems" on macOS, where the console tests time out at random.
+name: Investigate macOS bundled gems
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ 'investigate-macos-**' ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # '' runs every bundled gem, 3 at a time, as ruby/ruby does.
+        gems: [ '', 'debug' ]
+        attempt: [ 1, 2, 3, 4 ]
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ruby/ruby
+        path: src
+        fetch-depth: 10
+    - name: Install libraries
+      run: brew install --quiet gmp libffi openssl@3 zlib autoconf automake libtool
+    - name: Test this commit of debug, also on macOS
+      working-directory: src
+      run: |
+        sed -i '' -E "s|^(debug +[^ ]+ +[^ ]+).*|\1 ${GITHUB_SHA}|" gems/bundled_gems
+        sed -i '' 's/mswin|mingw|darwin/mswin|mingw/' tool/test-bundled-gems.rb
+        grep -n 'mswin|mingw' tool/test-bundled-gems.rb
+        grep '^debug' gems/bundled_gems
+    - name: Build ruby
+      run: |
+        (cd src && ./autogen.sh)
+        mkdir build
+        cd build
+        ../src/configure -C --disable-install-doc --with-gmp-dir="$(brew --prefix gmp)" --with-openssl-dir="$(brew --prefix openssl@3)"
+        make prepare-gems
+        make
+    - name: make test-bundled-gems
+      working-directory: build
+      run: make -s test-bundled-gems ${BUNDLED_GEMS:+BUNDLED_GEMS="$BUNDLED_GEMS"}
+      env:
+        BUNDLED_GEMS: ${{ matrix.gems }}
+        RUBY_TESTOPTS: '-q --tty=no'
+        TEST_BUNDLED_GEMS_ALLOW_FAILURES: ''
+        RUBY_DEBUG_TEST_NO_REMOTE: '1'
+        PRECHECK_BUNDLED_GEMS: 'no'
+        RUBY_TEST_TIMEOUT_SCALE: '10'
