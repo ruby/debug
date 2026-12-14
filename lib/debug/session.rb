@@ -297,6 +297,8 @@ module DEBUGGER__
       # variable `@internal_info` is only used for test
       tc, output, ev, @internal_info, *ev_args = evt
 
+      tc.stop_handled if ev == :suspend
+
       output.each{|str| @ui.puts str} if ev != :suspend
 
       # special event, tc is nil
@@ -1612,7 +1614,7 @@ module DEBUGGER__
     def thread_list
       thcs, unmanaged_ths = update_thread_list
       thcs.each_with_index{|thc, i|
-        @ui.puts "#{@tc == thc ? "--> " : "    "}\##{i} #{thc}"
+        @ui.puts "#{@tc == thc ? "--> " : "    "}\##{i} #{thc}#{' (not under control)' unless stopped_thread_client?(thc)}"
       }
 
       if !unmanaged_ths.empty?
@@ -1632,7 +1634,7 @@ module DEBUGGER__
       thcs, _unmanaged_ths = update_thread_list
 
       if tc = thcs[n]
-        if tc.waiting?
+        if stopped_thread_client?(tc)
           @tc = tc
         else
           @ui.puts "#{tc.thread} is not controllable yet."
@@ -1691,20 +1693,10 @@ module DEBUGGER__
       end
     end
 
-    private def running_thread_clients_count
-      @th_clients.count{|th, tc|
-        next if tc.management?
-        next unless tc.running?
-        true
-      }
-    end
-
-    private def waiting_thread_clients
-      @th_clients.map{|th, tc|
-        next if tc.management?
-        next unless tc.waiting?
-        tc
-      }.compact
+    # A thread updates its mode by itself, later than it takes a command or sends a reply,
+    # so the session thread decides by what it has been told and what it has sent.
+    def stopped_thread_client? tc
+      tc == @tc || tc.stop_unhandled?
     end
 
     private def thread_stopper
@@ -1728,7 +1720,8 @@ module DEBUGGER__
     end
 
     private def stop_all_threads
-      return if running_thread_clients_count == 0
+      # Even a thread that looks stopped may be about to run; see ThreadClient#suspend.
+      return if @th_clients.none?{|th, tc| !tc.management? && tc != @tc}
 
       stopper = @thread_stopper
       stopper.enable unless stopper.enabled?
@@ -1738,10 +1731,13 @@ module DEBUGGER__
       stopper = @thread_stopper
       stopper.disable if stopper.enabled?
 
-      waiting_thread_clients.each{|tc|
-        next if @tc == tc
-        tc << :continue
+      @th_clients.each_value{|tc|
+        tc.resume_pause unless tc.management? || tc == @tc
       }
+    end
+
+    def stopping_threads?
+      @thread_stopper.enabled?
     end
 
     private def enter_subsession
