@@ -192,7 +192,7 @@ module DEBUGGER__
     end
 
     def name
-      "##{@id} #{@thread.name || @thread.backtrace.last}"
+      "##{@id} #{@thread.name || @thread.backtrace&.last}"
     end
 
     def close
