@@ -3,6 +3,24 @@
 require_relative '../support/console_test_case'
 
 module DEBUGGER__
+  class NoArgumentTest < ConsoleTestCase
+    def test_shows_help_on_a_terminal
+      PTY.open do |master, slave|
+        master.write "\x04" # EOF if rdbg tries to read a script
+        output = IO.popen({'RUBY' => 'cat'}, RDBG_EXECUTABLE, in: slave, &:read)
+        assert_match(/Debug console mode:/, output)
+      end
+    end
+
+    def test_forwards_piped_input_to_ruby
+      IO.popen({'RUBY' => 'cat'}, RDBG_EXECUTABLE, 'r+') do |io|
+        io.puts 'puts :piped'
+        io.close_write
+        assert_equal "puts :piped\n", io.read
+      end
+    end
+  end
+
   class RUBYOPTHandlingTest < ConsoleTestCase
     def program
       <<~RUBY
