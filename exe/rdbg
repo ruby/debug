@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 
 require_relative '../lib/debug/config'
+ARGV << '--help' if ARGV.empty? && $stdin.tty?
 config, opt = *DEBUGGER__::Config::parse_argv(ARGV)
 
 # mode is not an actual configuration option
