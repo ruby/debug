@@ -1,8 +1,8 @@
-# Temporary: reproduces ruby/ruby's "make test-bundled-gems" on macOS, where the console tests time out at random.
+# Temporary: reproduces ruby/ruby's "make test-bundled-gems" job on macOS, where the console tests time out at random.
+# About a quarter of ruby/ruby's jobs turn very slow in the middle of the build, and only those fail.
 name: Investigate macOS bundled gems
 
 on:
-  workflow_dispatch:
   push:
     branches: [ 'investigate-macos-bundled-gems**' ]
 
@@ -16,40 +16,86 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # '' runs every bundled gem, 3 at a time, as ruby/ruby does.
-        gems: [ '', 'debug' ]
-        attempt: [ 1, 2, 3, 4 ]
+        attempt: [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 ]
 
     steps:
+    - uses: actions/checkout@v4
+      with:
+        path: debug
+    - name: Start the sampler
+      run: nohup bash debug/misc/investigate/sampler.sh > sampler.log 2>&1 &
     - uses: actions/checkout@v4
       with:
         repository: ruby/ruby
         path: src
         fetch-depth: 10
+    # The steps below follow ruby/ruby's .github/workflows/macos.yml.
     - name: Install libraries
-      run: brew install --quiet gmp libffi openssl@3 zlib autoconf automake libtool
+      run: |
+        brew uninstall bicep
+        brew untap aws/tap azure/bicep
+        brew install --quiet jemalloc gmp libffi openssl@3 zlib autoconf automake libtool
     - name: Test this commit of debug, also on macOS
       working-directory: src
       run: |
         sed -i '' -E "s|^(debug +[^ ]+ +[^ ]+).*|\1 ${GITHUB_SHA}|" gems/bundled_gems
         sed -i '' 's/mswin|mingw|darwin/mswin|mingw/' tool/test-bundled-gems.rb
-        grep -n 'mswin|mingw' tool/test-bundled-gems.rb
         grep '^debug' gems/bundled_gems
-    - name: Build ruby
+    - name: autogen
+      working-directory: src
+      run: ./autogen.sh --install
+    - name: sudo chmod
+      run: sudo chmod -R go-w /usr/share
+    - name: make sure that kern.coredump=1
       run: |
-        (cd src && ./autogen.sh)
+        sysctl -n kern.coredump
+        sudo sysctl -w kern.coredump=1
+        sudo chmod -R +rwx /cores/
+    - name: Disable ReportCrash
+      run: |
+        launchctl bootout gui/"$(id -u)"/com.apple.ReportCrash 2>/dev/null || true
+        launchctl disable gui/"$(id -u)"/com.apple.ReportCrash 2>/dev/null || true
+        sudo launchctl bootout system/com.apple.ReportCrash.Root 2>/dev/null || true
+        sudo launchctl disable system/com.apple.ReportCrash.Root 2>/dev/null || true
+      continue-on-error: true
+    - name: Delete unused SDKs
+      run: |
+        sudo rm -rf ~/.dotnet
+        sudo rm -rf /Library/Android
+        sudo rm -rf /Library/Developer/CoreSimulator
+      continue-on-error: true
+    - name: Run configure
+      run: |
         mkdir build
         cd build
-        ../src/configure -C --disable-install-doc --with-gmp-dir="$(brew --prefix gmp)" --with-openssl-dir="$(brew --prefix openssl@3)"
-        make prepare-gems
-        make
+        ../src/configure -C --disable-install-doc --with-gmp-dir="$(brew --prefix gmp)"
+      env:
+        CONFIGURE_ARGS: --with-openssl-dir=/opt/homebrew/opt/openssl@3
+    - run: make prepare-gems
+      working-directory: build
+    - run: make
+      working-directory: build
+      env:
+        MAKEFLAGS: -j4
+    - run: make hello
+      working-directory: build
+      env:
+        MAKEFLAGS: -j4
     - name: make test-bundled-gems
       working-directory: build
-      run: make -s test-bundled-gems ${BUNDLED_GEMS:+BUNDLED_GEMS="$BUNDLED_GEMS"}
+      run: |
+        ulimit -c unlimited
+        make -s test-bundled-gems
       env:
-        BUNDLED_GEMS: ${{ matrix.gems }}
+        MAKEFLAGS: -j4
         RUBY_TESTOPTS: '-q --tty=no'
         TEST_BUNDLED_GEMS_ALLOW_FAILURES: ''
         RUBY_DEBUG_TEST_NO_REMOTE: '1'
+        RUBY_DEBUG_TEST_TIMING: '1'
         PRECHECK_BUNDLED_GEMS: 'no'
         RUBY_TEST_TIMEOUT_SCALE: '10'
+    - name: Show the samples
+      if: always()
+      run: |
+        ls -la /cores | head
+        cat sampler.log
