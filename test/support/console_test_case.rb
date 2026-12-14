@@ -98,6 +98,8 @@ module DEBUGGER__
 
               th.each do |t|
                 if fail_msg = t.join.value
+                  # Only the first failure is reported, so show whether the other modes were stuck too.
+                  fail_msg += "\n\n#{mode_progress}"
                   th.each{|t| t.raise Test::Unit::AssertionFailedError}
                   flunk fail_msg
                 end
@@ -120,12 +122,15 @@ module DEBUGGER__
     end
 
     def run_test_scenario cmd, test_info, verbose: false
+      timed_out = false
       PTY.spawn({ "HOME" => pty_home_dir }, cmd) do |read, write, pid|
         test_info.backlog = []
         test_info.last_backlog = []
+        mark test_info, 'debugger spawned'
         begin
           Timeout.timeout(TIMEOUT_SEC) do
             while (line = read.gets)
+              mark test_info, 'first output' unless first_output_sec(test_info)
               debug_print line
               test_info.backlog.push(line)
               test_info.last_backlog.push(line)
@@ -154,6 +159,7 @@ module DEBUGGER__
                   when /flunk_finish/
                     cmd.call test_info
                   when *ASK_CMD
+                    mark test_info, "sent #{cmd}"
                     write.puts cmd
                     is_ask_cmd = true
                   else
@@ -161,6 +167,7 @@ module DEBUGGER__
                   end
                 end
 
+                mark test_info, "sent #{cmd}"
                 write.puts(cmd)
                 test_info.last_backlog.clear
               when %r{\[y/n\]}i
@@ -194,7 +201,10 @@ module DEBUGGER__
           assert_program_finish test_info, pid, :debugger
         # result of `gets` return this exception in some platform
         rescue Timeout::Error
-          assert_block(create_message("TIMEOUT ERROR (#{TIMEOUT_SEC} sec)", test_info)) { false }
+          timed_out = true
+          probe_debugger read, write, test_info
+          raise TimeoutRetry if test_info.first_run
+          assert_block(create_message("TIMEOUT ERROR (#{TIMEOUT_SEC} sec, #{first_output_message test_info})", test_info)) { false }
         rescue Test::Unit::AssertionFailedError
           is_assertion_failure = true
           raise
@@ -207,7 +217,73 @@ module DEBUGGER__
         end
       end
     ensure
+      mark test_info, timed_out ? 'timeout' : 'ended'
+      report_timeout test_info if timed_out
       pp backlog: test_info.backlog if verbose
+    end
+
+    def mark test_info, label
+      test_info.timeline << [Process.clock_gettime(Process::CLOCK_MONOTONIC) - test_info.started_at, label]
+    end
+
+    def timeline_message test_info
+      test_info.timeline.map{|sec, label| "  %5.1f sec: %s\n" % [sec, label]}.join
+    end
+
+    # A retried timeout leaves no failure, so it is reported here.
+    def report_timeout test_info
+      STDERR.print "TIMEOUT#{' (will retry)' if test_info.first_run}: #{name} on #{test_info.mode} mode\n#{timeline_message test_info}"
+    end
+
+    class TimeoutRetry < StandardError; end
+
+    # On macOS a pty sometimes loses the debugger's output, which leaves the debugger and the test waiting for each other.
+    def retry_on_timeout
+      first_run = true
+      begin
+        yield first_run
+      rescue TimeoutRetry
+        first_run = false
+        retry
+      end
+    end
+
+    # An answer to an empty line means the debugger was waiting for a command, so the output it had sent was lost.
+    def probe_debugger read, write, test_info
+      write.puts
+      answer = +''
+      answer << read.read_nonblock(4096) while answer.size < 4096 && IO.select([read], nil, nil, 1)
+      test_info.backlog.push "(the test sent an empty line after the timeout)\n", *answer.lines
+      # the terminal echoes the empty line itself
+      mark test_info, "probe: #{answer.lines.count{|line| !line.strip.empty?}} lines for an empty line"
+    rescue SystemCallError, IOError => e
+      mark test_info, "probe: #{e.class}"
+    end
+
+    def first_output_sec test_info
+      test_info.timeline.find{|_, label| label == 'first output'}&.first
+    end
+
+    # Tells a slow start from a debugger that stopped answering.
+    def first_output_message test_info
+      if sec = first_output_sec(test_info)
+        "first output after %.1f sec" % sec
+      else
+        "no output"
+      end
+    end
+
+    def mode_progress
+      @test_infos.map{|info| "#{info.mode} mode#{' (retry)' unless info.first_run}:\n#{timeline_message info}"}.join
+    end
+
+    def new_test_info mode, prompt_pattern, first_run
+      info = TestInfo.new(dup_scenario, mode, prompt_pattern)
+      info.first_run = first_run
+      info.started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      info.timeline = []
+      (@test_infos ||= []) << info
+      info
     end
 
     def assert_program_finish test_info, pid, name
@@ -223,6 +299,7 @@ module DEBUGGER__
 
       write_temp_file(strip_line_num(program))
       @scenario = []
+      @test_infos = []
       test_steps.call
       @scenario.freeze
 
@@ -257,39 +334,51 @@ module DEBUGGER__
     end
 
     private def debug_code_on_local verbose: false
-      test_info = TestInfo.new(dup_scenario, 'LOCAL', /\(rdbg\)/)
-      cmd = "#{RDBG_EXECUTABLE} #{temp_file_path}"
-      run_test_scenario cmd, test_info, verbose: verbose
+      retry_on_timeout do |first_run|
+        test_info = new_test_info('LOCAL', /\(rdbg\)/, first_run)
+        cmd = "#{RDBG_EXECUTABLE} #{temp_file_path}"
+        run_test_scenario cmd, test_info, verbose: verbose
+      end
     end
 
     private def debug_code_on_unix_domain_socket
-      test_info = TestInfo.new(dup_scenario, 'UNIX Domain Socket', /\(rdbg:remote\)/)
-      test_info.remote_info = setup_unix_domain_socket_remote_debuggee
-      cmd = "#{RDBG_EXECUTABLE} -A #{test_info.remote_info.sock_path}"
-      run_test_scenario cmd, test_info
+      retry_on_timeout do |first_run|
+        test_info = new_test_info('UNIX Domain Socket', /\(rdbg:remote\)/, first_run)
+        test_info.remote_info = setup_unix_domain_socket_remote_debuggee
+        mark test_info, 'debuggee ready'
+        cmd = "#{RDBG_EXECUTABLE} -A #{test_info.remote_info.sock_path}"
+        run_test_scenario cmd, test_info
+      end
     end
 
     private def debug_code_on_tcpip
-      test_info = TestInfo.new(dup_scenario, 'TCP/IP', /\(rdbg:remote\)/)
-      test_info.remote_info = setup_tcpip_remote_debuggee
-      cmd = "#{RDBG_EXECUTABLE} -A #{test_info.remote_info.port}"
-      run_test_scenario cmd, test_info
+      retry_on_timeout do |first_run|
+        test_info = new_test_info('TCP/IP', /\(rdbg:remote\)/, first_run)
+        test_info.remote_info = setup_tcpip_remote_debuggee
+        mark test_info, 'debuggee ready'
+        cmd = "#{RDBG_EXECUTABLE} -A #{test_info.remote_info.port}"
+        run_test_scenario cmd, test_info
+      end
     end
 
     def run_ruby program, options: nil, &test_steps
       prepare_test_environment(program, test_steps) do
-        test_info = TestInfo.new(dup_scenario, 'LOCAL', /\(rdbg\)/)
-        cmd = "#{RUBY} #{options} -- #{temp_file_path}"
-        run_test_scenario cmd, test_info
+        retry_on_timeout do |first_run|
+          test_info = new_test_info('LOCAL', /\(rdbg\)/, first_run)
+          cmd = "#{RUBY} #{options} -- #{temp_file_path}"
+          run_test_scenario cmd, test_info
+        end
       end
     end
 
     def run_rdbg program, options: nil, rubyopt: nil, &test_steps
       prepare_test_environment(program, test_steps) do
-        test_info = TestInfo.new(dup_scenario, 'LOCAL', /\(rdbg\)/)
-        cmd = "#{RDBG_EXECUTABLE} #{options} -- #{temp_file_path}"
         ENV["RUBYOPT"] += " #{rubyopt}" if rubyopt
-        run_test_scenario cmd, test_info
+        retry_on_timeout do |first_run|
+          test_info = new_test_info('LOCAL', /\(rdbg\)/, first_run)
+          cmd = "#{RDBG_EXECUTABLE} #{options} -- #{temp_file_path}"
+          run_test_scenario cmd, test_info
+        end
       end
     end
 
