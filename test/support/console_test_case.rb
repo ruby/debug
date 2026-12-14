@@ -142,6 +142,7 @@ module DEBUGGER__
                 test_info.last_backlog.pop
 
                 test_info.internal_info = JSON.parse(Regexp.last_match(1))
+                mark test_info, 'prompt'
                 assertion = []
                 is_ask_cmd = false
 
@@ -218,6 +219,7 @@ module DEBUGGER__
       end
     ensure
       mark test_info, timed_out ? 'timeout' : 'ended'
+      TIMELINES << [name, test_info.mode, test_info.timeline] if TIMELINES
       report_timeout test_info if timed_out
       pp backlog: test_info.backlog if verbose
     end
@@ -236,6 +238,34 @@ module DEBUGGER__
     end
 
     class TimeoutRetry < StandardError; end
+
+    # RUBY_DEBUG_TEST_TIMING=1 prints how the time of each step is distributed over the whole run.
+    TIMELINES = ENV['RUBY_DEBUG_TEST_TIMING'] ? [] : nil
+
+    def self.timing_summary
+      percentiles = lambda do |values|
+        sorted = values.sort
+        [50, 90, 99, 99.9, 100].map{|pct| "p#{pct}=%.2f" % sorted[[(sorted.size * pct / 100.0).ceil - 1, 0].max]}.join(' ')
+      end
+      longest_step = lambda do |timeline|
+        ([[0.0, 'start']] + timeline).each_cons(2).map{|(from, from_label), (to, to_label)| [to - from, "#{from_label} -> #{to_label}"]}.max
+      end
+
+      out = +"=== timing of #{TIMELINES.size} debugger runs (sec) ===\n"
+      first = TIMELINES.filter_map{|_, _, timeline| timeline.find{|_, label| label == 'first output'}&.first}
+      out << "spawn to first output: #{percentiles.(first)}\n" unless first.empty?
+      out << "longest step of a run: #{percentiles.(TIMELINES.map{|_, _, timeline| longest_step.(timeline)[0]})}\n"
+      out << "whole run:             #{percentiles.(TIMELINES.map{|_, _, timeline| timeline.last[0]})}\n"
+      out << "runs with the longest steps:\n"
+      TIMELINES.max_by(8){|_, _, timeline| longest_step.(timeline)[0]}.each do |name, mode, timeline|
+        sec, step = longest_step.(timeline)
+        out << "  %.2f sec (#{step}) in #{name} on #{mode} mode\n" % sec
+        out << timeline.map{|at, label| "      %5.2f sec: %s\n" % [at, label]}.join if sec > 2
+      end
+      STDERR.print out
+    end
+
+    Test::Unit.at_exit{ timing_summary unless TIMELINES.empty? } if TIMELINES
 
     # On macOS a pty sometimes loses the debugger's output, which leaves the debugger and the test waiting for each other.
     def retry_on_timeout

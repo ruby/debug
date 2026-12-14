@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        load: [ 'none', 'cpu', 'pty', 'spawn', 'io', 'cpu pty', 'cpu spawn io pty' ]
+        load: [ 'none', 'cpu', 'cpu cpu cpu', 'cpu cpu cpu cpu cpu cpu' ]
+        attempt: [ 1, 2, 3, 4 ]
 
     steps:
     - uses: actions/checkout@v4
