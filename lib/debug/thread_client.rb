@@ -121,6 +121,7 @@ module DEBUGGER__
       @obj_map = {} # { object_id => obj } for CDP
       @recorder = nil
       @mode = :waiting
+      @stop_status = nil
       @current_frame_index = 0
       # every thread should maintain its own CheckBreakpoint fulfillment state
       @check_bp_fulfillment_map = {} # { check_bp => boolean }
@@ -170,6 +171,26 @@ module DEBUGGER__
       @mode == :waiting
     end
 
+    # What this thread waits for the session thread to handle: a stop to serve (:suspend) or a pause to resume (:pause).
+    # Only this thread assigns @stop_status and only the session thread sets handled, so they do not overwrite each other.
+    StopStatus = Struct.new(:kind, :handled)
+
+    def stop_unhandled?
+      (status = @stop_status) && !status.handled
+    end
+
+    def stop_handled
+      @stop_status&.handled = true
+    end
+
+    # The session thread resumes each pause once; this thread may not have updated its mode yet.
+    def resume_pause
+      if (status = @stop_status) && status.kind == :pause && !status.handled
+        status.handled = true
+        self << [:resume, status]
+      end
+    end
+
     def name
       "##{@id} #{@thread.name || @thread.backtrace.last}"
     end
@@ -187,9 +208,7 @@ module DEBUGGER__
     end
 
     def to_s
-      str = "(#{@thread.name || @thread.status})@#{current_frame&.location || @thread.to_s}"
-      str += " (not under control)" unless self.waiting?
-      str
+      "(#{@thread.name || @thread.status})@#{current_frame&.location || @thread.to_s}"
     end
 
     def puts str = ''
@@ -312,6 +331,7 @@ module DEBUGGER__
           show_frames CONFIG[:show_frames]
         end
 
+        @stop_status = StopStatus.new(:suspend, false)
         set_mode :waiting
 
         if bp
@@ -322,7 +342,15 @@ module DEBUGGER__
           event! :suspend, event
         end
       else
+        @stop_status = StopStatus.new(:pause, false)
         set_mode :waiting
+
+        # The session thread may have resumed the threads before it could see this pause.
+        unless SESSION.stopping_threads?
+          @stop_status = nil
+          set_mode :running
+          return
+        end
       end
 
       wait_next_action
@@ -885,6 +913,8 @@ module DEBUGGER__
       fiber_blocking{wait_next_action_}
     rescue SuspendReplay
       replay_suspend
+    ensure
+      @stop_status = nil
     end
 
     def wait_next_action_
@@ -913,6 +943,10 @@ module DEBUGGER__
         case cmd
         when :continue
           break
+
+        when :resume
+          # a resume for an earlier pause can arrive late
+          break if args[0].equal?(@stop_status)
 
         when :step
           step_type = args[0]

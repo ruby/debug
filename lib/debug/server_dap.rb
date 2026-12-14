@@ -779,7 +779,7 @@ module DEBUGGER__
 
     def find_waiting_tc id
       @th_clients.each{|th, tc|
-        return tc if tc.id == id && tc.waiting?
+        return tc if tc.id == id && stopped_thread_client?(tc)
       }
       return nil
     end
