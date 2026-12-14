@@ -16,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # ruby/ruby deletes all three directories; the simulator cache rebuild that slows a runner may follow the third one.
-        delete: [ 'dotnet android coresimulator', 'dotnet android', 'none' ]
+        # Deleting CoreSimulator made 7 of 20 runners slow; see whether stopping the simulator disk image daemon first avoids it.
+        delete: [ 'dotnet android coresimulator', 'dotnet android coresimulator stop-daemon', 'stop-daemon dotnet android coresimulator' ]
         attempt: [ 1, 2, 3, 4, 5, 6, 7, 8 ]
 
     steps:
@@ -62,7 +62,15 @@ jobs:
       continue-on-error: true
     - name: Delete unused SDKs
       run: |
-        sudo du -sh /Library/Developer/CoreSimulator/* 2>/dev/null || true
+        df -h / | tail -1
+        sudo launchctl list | grep -i -E 'sim|xcode' || true
+        ls /Library/LaunchDaemons /Library/LaunchAgents | grep -i -E 'sim|xcode' || true
+        case "${{ matrix.delete }}" in *stop-daemon*)
+          sudo launchctl disable system/com.apple.CoreSimulator.simdiskimaged || true
+          sudo launchctl bootout system/com.apple.CoreSimulator.simdiskimaged || true
+          sudo killall simdiskimaged || true
+          sudo launchctl list | grep -i sim || true
+        ;; esac
         case "${{ matrix.delete }}" in *dotnet*) sudo rm -rf ~/.dotnet ;; esac
         case "${{ matrix.delete }}" in *android*) sudo rm -rf /Library/Android ;; esac
         case "${{ matrix.delete }}" in *coresimulator*) sudo rm -rf /Library/Developer/CoreSimulator ;; esac
@@ -87,5 +95,6 @@ jobs:
     - name: Show the samples
       if: always()
       run: |
+        df -h / | tail -1
         echo "samples with update_dyld_sim_shared_cache among the busiest: $(grep -c update_dyld_sim_shared_cache sampler.log) of $(grep -c '^@' sampler.log)"
         cat sampler.log
