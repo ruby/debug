@@ -20,6 +20,11 @@ if ENV['LAUNCHABLE_ORGANIZATION'] && ENV['LAUNCHABLE_WORKSPACE']
 end
 
 module DEBUGGER__
+  # ruby/ruby's CI sets RUBY_TEST_TIMEOUT_SCALE on slow runners.
+  TEST_TIMEOUT_SCALE = ENV['RUBY_TEST_TIMEOUT_SCALE'].to_f.then{|scale| scale > 0 ? scale : 1}
+  TEST_STANDARD_TIMEOUT_SEC = 10
+  TEST_TIMEOUT_SEC = ENV['RUBY_DEBUG_TIMEOUT_SEC']&.to_i || (TEST_STANDARD_TIMEOUT_SEC * TEST_TIMEOUT_SCALE).ceil
+
   class TestCase < Test::Unit::TestCase
     TestInfo = Struct.new(:queue, :mode, :prompt_pattern, :remote_info,
                           :backlog, :last_backlog, :internal_info)
@@ -104,7 +109,7 @@ module DEBUGGER__
     RUBY = ENV['RUBY'] || RbConfig.ruby
     RDBG_EXECUTABLE = "#{RUBY} #{__dir__}/../../exe/rdbg"
 
-    TIMEOUT_SEC = (ENV['RUBY_DEBUG_TIMEOUT_SEC'] || 10).to_i
+    TIMEOUT_SEC = TEST_TIMEOUT_SEC
 
     def get_target_ui
       ENV['RUBY_DEBUG_TEST_UI']

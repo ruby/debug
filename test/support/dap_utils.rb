@@ -96,7 +96,7 @@ module DEBUGGER__
       sock
     end
 
-    TIMEOUT_SEC = (ENV['RUBY_DEBUG_TIMEOUT_SEC'] || 10).to_i
+    TIMEOUT_SEC = TEST_TIMEOUT_SEC
 
     def run_dap_scenario program, &msgs
       begin
@@ -145,7 +145,7 @@ module DEBUGGER__
             res_log.delete result
           end
         }
-        flunk create_protocol_msg test_info, "Expected the debuggee program to finish" unless wait_pid remote_info.pid, 3
+        flunk create_protocol_msg test_info, "Expected the debuggee program to finish" unless wait_pid remote_info.pid, 3 * TEST_TIMEOUT_SCALE
       rescue Timeout::Error
         flunk create_protocol_msg test_info, "TIMEOUT ERROR (#{TIMEOUT_SEC} sec) while waiting for the following response.\n#{JSON.pretty_generate target_msg}"
       ensure
