@@ -226,7 +226,9 @@ another unsupported format now receive an error before the adapter
 announces `initialized`. The transport closes after the failed handshake,
 and the debuggee remains available for a new connection using native paths.
 
-## Phase 1 follow-up decisions
+## Breakpoints and source requests
+
+The requests and breakpoint options added after Phase 1.
 
 - Function breakpoints take a method name, `Foo#bar` for an instance method
   or `Foo.bar` (also `Foo::bar`) for a singleton method. The class must be a
@@ -234,11 +236,11 @@ and the debuggee remains available for a new connection using native paths.
   because the request names no frame. A method that is not defined yet is
   reported as unverified and becomes active when it is defined, also in a
   file loaded later. Breakpoints on one method, from the console or a client,
-  share a stop. A pending breakpoint that becomes
-  active sends a `breakpoint` event (`changed`, verified, with the method's
-  source and line) from the debuggee thread that defines the method, under
-  the lock that `setFunctionBreakpoints` holds, so the event follows the
-  response that gave the breakpoint its id.
+  share a stop. A pending breakpoint that becomes active sends a `breakpoint`
+  event (`changed`, verified, with the method's source and line) from the
+  debuggee thread that defines the method, under the lock that
+  `setFunctionBreakpoints` holds, so the event follows the response that gave
+  the breakpoint its id.
 - Line and function breakpoints take a `hitCondition`: `N` stops at the Nth
   hit, `OP N` with `==`, `!=`, `>`, `>=`, `<` or `<=` compares the hit count,
   and `% N` stops at every Nth hit. A hit is counted when the `condition`
@@ -279,6 +281,11 @@ and the debuggee remains available for a new connection using native paths.
 - Malformed exception breakpoint options fail before the adapter clears
   existing catch breakpoints. The regression resumes after the rejected
   request and reaches the previously registered exception breakpoint.
+
+## Phase 1 follow-up decisions
+
+Decisions still open.
+
 - Keep `supportsStepBack` advertised to preserve the existing Step Back UI.
   The recorder walks saved line frames and tracks an index into the log. A
   reverse continue needs a rule for finding eligible stops in the history,
