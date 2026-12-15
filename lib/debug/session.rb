@@ -102,6 +102,8 @@ module DEBUGGER__
       @realpaths = {} # path => File.realpath(path), for #stop_stepping?
       @line_breakpoint_lock = Monitor.new
       @line_breakpoint_hooks = {} # [file, line] => [LineBreakpoint::Hook]
+      @deactivate_lock = Mutex.new
+      @deactivated = false
       @bps = {} # bp.key => bp
                 #   [file, line] => LineBreakpoint
                 #   "Error" => CatchBreakpoint
@@ -190,6 +192,7 @@ module DEBUGGER__
 
     def activate ui = nil, on_fork: false
       @ui = ui if ui
+      @deactivated = false
 
       @tp_thread_begin&.disable
       @tp_thread_end&.disable
@@ -241,6 +244,10 @@ module DEBUGGER__
     end
 
     def deactivate
+      # Closing @q_evt ends the session thread, which deactivates too: a second
+      # run would raise Terminate into the reader thread while it handles the first.
+      return if @deactivate_lock.synchronize { @deactivated.tap { @deactivated = true } }
+
       get_thread_client.deactivate
       @thread_stopper.disable
       @tp_load_script.disable
