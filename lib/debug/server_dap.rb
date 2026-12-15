@@ -195,6 +195,7 @@ module DEBUGGER__
              supportsCompletionsRequest: true,
              supportsDelayedStackTraceLoading: true,
              supportsLoadedSourcesRequest: true,
+             supportsExceptionInfoRequest: true,
 
              ## Will be supported
              # supportsSetVariable: true,
@@ -211,7 +212,6 @@ module DEBUGGER__
              # supportedChecksumAlgorithms:
              # supportsRestartRequest:
              # supportsValueFormattingOptions:
-             # supportsExceptionInfoRequest:
              # supportsDelayedStackTraceLoading:
              # supportsTerminateThreadsRequest:
              # supportsSetExpression:
@@ -555,7 +555,8 @@ module DEBUGGER__
            'scopes',
            'variables',
            'source',
-           'completions'
+           'completions',
+           'exceptionInfo'
         @q_msg << req
 
       else
@@ -909,6 +910,14 @@ module DEBUGGER__
         else
           fail_response req
         end
+      when 'exceptionInfo'
+        tid = req.dig('arguments', 'threadId')
+
+        if tc = find_waiting_tc(tid)
+          tc << [:dap, :exception_info, req]
+        else
+          fail_response req
+        end
       when 'scopes'
         frame_id = req.dig('arguments', 'frameId')
         if frame = dap_references.frame(frame_id)
@@ -1086,6 +1095,12 @@ module DEBUGGER__
           end
         }
         @ui.respond req, result
+      when :exception_info
+        if message = result[:error]
+          fail_response req, message: message
+        else
+          @ui.respond req, result
+        end
       when :scopes
         frame_id = req.dig('arguments', 'frameId')
         local_scope = result[:scopes].first
@@ -1153,6 +1168,33 @@ module DEBUGGER__
       end
     end
 
+    private def dap_exception_class_name exc
+      exc.class.name || exc.class.inspect
+    end
+
+    # Exception#message can be overridden, and it can raise.
+    private def dap_exception_message exc
+      exc.message.to_s
+    rescue Exception => e
+      "(#{e.class} raised by #message)"
+    end
+
+    # The cause chain is nested as innerException.
+    private def dap_exception_details exc, seen = {}.compare_by_identity
+      seen[exc] = true
+      name = dap_exception_class_name(exc)
+      details = {
+        message: dap_exception_message(exc),
+        typeName: name.split('::').last,
+        fullTypeName: name,
+        stackTrace: Array(exc.backtrace).join("\n"),
+      }
+      if (cause = exc.cause) && !seen[cause]
+        details[:innerException] = [dap_exception_details(cause, seen)]
+      end
+      details
+    end
+
     def process_dap args
       # pp tc: self, args: args
       type = args.shift
@@ -1194,6 +1236,19 @@ module DEBUGGER__
           stackFrames: frames,
           totalFrames: total_frames,
         }
+      when :exception_info
+        frame = @target_frames&.first
+        if frame&.has_raised_exception
+          exc = frame.raised_exception
+          event! :protocol_result, :exception_info, req, {
+            exceptionId: dap_exception_class_name(exc),
+            description: dap_exception_message(exc),
+            breakMode: @postmortem ? 'unhandled' : 'always',
+            details: dap_exception_details(exc),
+          }
+        else
+          event! :protocol_result, :exception_info, req, error: 'The thread did not stop at an exception'
+        end
       when :scopes
         fid = args.shift
         frame = get_frame(fid)

@@ -225,6 +225,12 @@ and the debuggee remains available for a new connection using native paths.
   started. It leaves out the debugger's own files and the names of features
   built into Ruby, such as `thread.rb`. A path is given as the stack trace
   gives it, mapped with `localfs` or `localfsMap`.
+- `exceptionInfo` answers for a thread stopped at an exception breakpoint
+  (`breakMode` `always`) or in postmortem mode (`unhandled`). `exceptionId`
+  is the class name, and `description` the message. `details` carries the
+  backtrace and the `cause` chain as nested `innerException`; `typeName` is
+  the last segment of the class name, and `fullTypeName` the whole name. A
+  thread stopped elsewhere gets an error response.
 - Malformed exception breakpoint options fail before the adapter clears
   existing catch breakpoints. The regression resumes after the rejected
   request and reaches the previously registered exception breakpoint.
