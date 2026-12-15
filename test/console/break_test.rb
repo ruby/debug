@@ -1038,4 +1038,56 @@ module DEBUGGER__
       end
     end
   end
+
+  #
+  # A line with a one-line block stops in the block, whether the breakpoint is
+  # set before or after its file is loaded.
+  #
+  class BreakOnOneLineBlockTest < ConsoleTestCase
+    def extra_file
+      <<~RUBY
+      def run3
+        3.times { |i| $hits << i }
+      end
+      RUBY
+    end
+
+    def program(extra_file_path)
+      <<~RUBY
+         1| $hits = []
+         2| def run3_main
+         3|   3.times { |i| $hits << i }
+         4| end
+         5|
+         6| load "#{extra_file_path}"
+         7| run3
+         8| run3_main
+         9| $hits.size
+      RUBY
+    end
+
+    def test_breakpoint_set_before_load_stops_in_the_block
+      with_extra_tempfile do |extra_file|
+        debug_code(program(extra_file.path)) do
+          type "b #{extra_file.path}:2 log: lib i={i}"
+          type 'b 9'
+          type 'c'
+          assert_line_text(/lib i=0\s+lib i=1\s+lib i=2/)
+          type 'c'
+        end
+      end
+    end
+
+    def test_breakpoint_set_after_load_stops_in_the_block
+      with_extra_tempfile do |extra_file|
+        debug_code(program(extra_file.path)) do
+          type 'b 3 log: main i={i}'
+          type 'b 9'
+          type 'c'
+          assert_line_text(/main i=0\s+main i=1\s+main i=2/)
+          type 'c'
+        end
+      end
+    end
+  end
 end

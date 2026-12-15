@@ -394,6 +394,22 @@ module DEBUGGER__
       line_events.sort.to_h
     end
 
+    # When two iseqs stop on the requested line, as a method and a one-line block
+    # in it do, take the inner one (else the one that starts first), so the
+    # choice does not depend on the order the iseqs are visited in.
+    # A line with no stop (line 0 for the first stop) keeps the first found.
+    def self.preferred_on_tie? iseq, other
+      first, last = iseq.to_a[4][:code_location].each_slice(2).to_a
+      other_first, other_last = other.to_a[4][:code_location].each_slice(2).to_a
+      return false if first == other_first && last == other_last
+
+      inside = (first <=> other_first) >= 0 && (last <=> other_last) <= 0
+      outside = (first <=> other_first) <= 0 && (last <=> other_last) >= 0
+      return inside if inside || outside
+
+      (first <=> other_first) < 0
+    end
+
     # candidates: [[iseq, line_events], ...]
     def self.nearest_iseq candidates, line, hook_call
       nearest = nil # NearestISeq
@@ -417,6 +433,8 @@ module DEBUGGER__
           elsif hook_call &&
                 nearest.line == iseq.first_line &&
                 events.include?(:RUBY_EVENT_CALL)
+            nearest = NearestISeq.new(iseq, nline, events)
+          elsif nline == line && nearest.line == line && LineBreakpoint.preferred_on_tie?(iseq, nearest.iseq)
             nearest = NearestISeq.new(iseq, nline, events)
           end
         end
