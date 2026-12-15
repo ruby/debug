@@ -236,7 +236,8 @@ and the debuggee remains available for a new connection using native paths.
   `console` category with the breakpoint's `source` and `line`. Each `{expr}`,
   which may hold balanced braces, is replaced with the value's `to_s`, as
   `"#{expr}"` would (`{x.inspect}` for the inspected form). An expression that
-  raises is replaced with the exception's `inspect`, and the debuggee goes on.
+  raises is replaced with `#<Class: message>`, with only the first line of
+  the message, and the debuggee goes on.
   A logpoint logs only when its `condition` and `hitCondition` hold. The
   debuggee thread evaluates and sends the message before it goes on, so a
   program that ends right after cannot drop it. A logpoint hit in a signal

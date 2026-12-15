@@ -283,7 +283,8 @@ module DEBUGGER__
         begin
           b.eval(expr).to_s
         rescue Exception => e
-          e.inspect
+          # One line: on Ruby 3.1, error_highlight adds the code to the message.
+          "#<#{e.class}: #{e.message.to_s.lines.first&.chomp}>"
         end
       }
       SESSION.logpoint_output self, text
