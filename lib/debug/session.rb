@@ -1901,29 +1901,27 @@ module DEBUGGER__
       raise
     end
 
+    # Tries the pending method breakpoints the block selects; returns true if none is left pending.
+    private def try_pending_method_breakpoints
+      resolved = true
+
+      @bps.each_value{|bp|
+        next unless MethodBreakpoint === bp
+
+        bp.try_enable(added: true) if bp.method.nil? && yield(bp)
+        resolved = false if !bp.enabled?
+      }
+
+      Session.deactivate_method_added_trackers if resolved
+      resolved
+    end
+
     def method_added tp
       b = tp.binding
 
       if var_name = b.local_variables.first
         mid = b.local_variable_get(var_name)
-        resolved = true
-
-        @bps.each{|k, bp|
-          case bp
-          when MethodBreakpoint
-            if bp.method.nil?
-              if bp.sig_method_name == mid.to_s
-                bp.try_enable(added: true)
-              end
-            end
-
-            resolved = false if !bp.enabled?
-          end
-        }
-
-        if resolved
-          Session.deactivate_method_added_trackers
-        end
+        resolved = try_pending_method_breakpoints { |bp| bp.sig_method_name == mid.to_s }
 
         case mid
         when :method_added, :singleton_method_added
@@ -1950,18 +1948,31 @@ module DEBUGGER__
       end
     end
 
+    # A class that defines no method itself, such as one that inherits the method, resolves at the end of its body.
+    def class_end mod
+      if name = mod.name
+        try_pending_method_breakpoints { |bp| bp.klass_name?(name) }
+      end
+    end
+
     def self.activate_method_added_trackers
       METHOD_ADDED_TRACKERS.each do |m, tp|
         tp.enable(target: m) unless tp.enabled?
       rescue ArgumentError
         DEBUGGER__.warn "Methods defined under #{m.owner} can not track by the debugger."
       end
+      CLASS_END_TRACKER.enable unless CLASS_END_TRACKER.enabled?
     end
 
     def self.deactivate_method_added_trackers
       METHOD_ADDED_TRACKERS.each do |m, tp|
         tp.disable if tp.enabled?
       end
+      CLASS_END_TRACKER.disable if CLASS_END_TRACKER.enabled?
+    end
+
+    CLASS_END_TRACKER = TracePoint.new(:end) do |tp|
+      SESSION.class_end tp.self
     end
 
     METHOD_ADDED_TRACKERS = Hash.new

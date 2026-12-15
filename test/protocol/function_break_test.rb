@@ -133,19 +133,33 @@ module DEBUGGER__
     def extra_file
       <<~RUBY
         module Lib
-          class Worker
+          class Base
             def run(n)
               n + 1
             end
+          end
+
+          class Worker < Base
           end
         end
       RUBY
     end
 
     def test_breakpoint_set_before_its_file_is_loaded_takes_effect
+      check_before_load 'Lib::Base#run'
+    end
+
+    # Lib::Worker is defined after Lib::Base#run, and defines no method itself.
+    def test_breakpoint_on_an_inherited_method_set_before_its_file_is_loaded_takes_effect
+      check_before_load 'Lib::Worker#run'
+    end
+
+    private
+
+    def check_before_load(name)
       with_extra_tempfile do |extra|
         run_protocol_scenario program(extra.path), cdp: false do
-          response = send_dap_request 'setFunctionBreakpoints', breakpoints: [{name: 'Lib::Worker#run'}]
+          response = send_dap_request 'setFunctionBreakpoints', breakpoints: [{name: name}]
           bp, = response.dig(:body, :breakpoints)
           assert_equal false, bp.fetch(:verified)
 
