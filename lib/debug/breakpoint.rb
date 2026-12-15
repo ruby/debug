@@ -51,6 +51,27 @@ module DEBUGGER__
       end
     end
 
+    # {expr}, which may hold balanced braces.
+    LOG_EXPRESSION = /\{(?<expr>(?:[^{}]|\{\g<expr>\})*)\}/
+
+    # Prints the log message with each {expr} replaced by its value, as "#{expr}" would.
+    # Sent on this thread, so that the program cannot end before it is.
+    def log tp
+      b = tp.binding
+      text = @log_message.gsub(LOG_EXPRESSION) {
+        expr = $~[:expr]
+        begin
+          b.eval(expr).to_s
+        rescue Exception => e
+          # One line: on Ruby 3.1, error_highlight adds the code to the message.
+          "#<#{e.class}: #{e.message.to_s.lines.first&.chomp}>"
+        end
+      }
+      SESSION.logpoint_output self, text
+    rescue ThreadError
+      # in a signal handler, which cannot take the lock that sending takes
+    end
+
     def safe_eval b, expr
       b.eval(expr)
     rescue Exception => e
@@ -269,27 +290,6 @@ module DEBUGGER__
 
     def condition_met?(tp)
       (!@cond || safe_eval(tp.binding, @cond)) && hit_counted?
-    end
-
-    # {expr}, which may hold balanced braces.
-    LOG_EXPRESSION = /\{(?<expr>(?:[^{}]|\{\g<expr>\})*)\}/
-
-    # Prints the log message with each {expr} replaced by its value, as "#{expr}" would.
-    # Sent on this thread, so that the program cannot end before it is.
-    def log tp
-      b = tp.binding
-      text = @log_message.gsub(LOG_EXPRESSION) {
-        expr = $~[:expr]
-        begin
-          b.eval(expr).to_s
-        rescue Exception => e
-          # One line: on Ruby 3.1, error_highlight adds the code to the message.
-          "#<#{e.class}: #{e.message.to_s.lines.first&.chomp}>"
-        end
-      }
-      SESSION.logpoint_output self, text
-    rescue ThreadError
-      # in a signal handler, which cannot take the lock that sending takes
     end
 
     private def update_key
@@ -596,10 +596,11 @@ module DEBUGGER__
   end
 
   class MethodBreakpoint < Breakpoint
-    attr_reader :sig_method_name, :method, :klass
+    attr_reader :sig_method_name, :method, :klass, :log_message
 
-    def initialize b, klass_name, op, method_name, cond: nil, command: nil, path: nil, owner: nil, hit_condition: nil
+    def initialize b, klass_name, op, method_name, cond: nil, command: nil, path: nil, owner: nil, hit_condition: nil, log_message: nil
       @sig_klass_name = klass_name
+      @log_message = log_message
       @sig_op = op
       @sig_method_name = method_name
       @klass_eval_binding = b
@@ -627,6 +628,8 @@ module DEBUGGER__
 
         caller_location = caller_locations(2, 1).first.to_s
         hits = peers.select { |bp| bp.hit?(tp, caller_location) }
+        logs, hits = hits.partition(&:log_message)
+        logs.each { |bp| bp.log(tp) } unless logs.empty? || ThreadClient.current.management?
         next if hits.empty?
 
         auto_continue = hits.all? { |bp| bp.command && bp.command[2] }

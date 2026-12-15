@@ -1,0 +1,74 @@
+# frozen_string_literal: true
+
+require_relative '../support/console_test_case'
+
+module DEBUGGER__
+  class BreakWithLogTest < ConsoleTestCase
+    def program
+      <<~RUBY
+         1| def foo(n)
+         2|   n * 2
+         3| end
+         4|
+         5| 3.times do |i|
+         6|   foo(i)
+         7| end
+         8| a = 1
+      RUBY
+    end
+
+    def test_line_breakpoint_logs_without_stopping
+      debug_code(program) do
+        type 'break 2 log: n =  {n}, {n.inspect.size}  x if: n > 0'
+        assert_line_text(/BP - Line .* if: n > 0 log: n =  \{n\}, \{n\.inspect\.size\}  x/)
+        type 'break 8'
+        type 'c'
+        assert_line_text([/n =  1, 1  x\r?\n/, /n =  2, 1  x\r?\n/])
+        assert_no_line_text(/n =  0/)
+        assert_line_num 8
+        type 'c'
+      end
+    end
+
+    def test_method_breakpoint_logs_without_stopping
+      debug_code(program) do
+        type 'break Object#foo log: foo({n})'
+        assert_line_text(/BP - Method \(pending\)  Object#foo log: foo\(\{n\}\)/)
+        type 'break 8'
+        type 'c'
+        assert_line_text([/foo\(0\)\r?\n/, /foo\(1\)\r?\n/, /foo\(2\)\r?\n/])
+        assert_line_num 8
+        type 'c'
+      end
+    end
+
+    def test_log_with_an_error_and_braces
+      debug_code(program) do
+        type 'break 2 log: {no_such_name} {{n => 1}[n]}'
+        type 'break 8'
+        type 'c'
+        assert_line_text(/#<NameError: .*no_such_name.*> 1\r?\n/)
+        assert_line_num 8
+        type 'c'
+      end
+    end
+
+    def test_log_that_cannot_be_set
+      debug_code(program) do
+        type 'break 2 log:'
+        assert_line_text(/log: needs a message/)
+        type 'break 2 log: x do: p 1'
+        assert_line_text(/log: can not be used with do: or pre:/)
+        type 'break 2 pre: p 1 log: x'
+        assert_line_text(/log: can not be used with do: or pre:/)
+        type 'break if: true log: x'
+        assert_line_text(/log: needs a line or a method/)
+        type 'catch RuntimeError log: x'
+        assert_line_text(/log: can not be used with catch/)
+        type 'break'
+        assert_no_line_text(/BP -/)
+        type 'c'
+      end
+    end
+  end
+end

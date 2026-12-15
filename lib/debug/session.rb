@@ -90,6 +90,8 @@ module DEBUGGER__
   SessionCommand = Struct.new(:block, :repeat, :unsafe, :cancel_auto_continue, :postmortem)
 
   class PostmortemError < RuntimeError; end
+  # a command that cannot be done as written; the message is shown as is
+  class CommandError < RuntimeError; end
 
   class Session
     attr_reader :intercepted_sigint_cmd, :process_group, :subsession_id
@@ -662,6 +664,9 @@ module DEBUGGER__
       #   * break and run `<command>`, and continue.
       # * `b[reak] ... path: <path>`
       #   * break if the path matches to `<path>`. `<path>` can be a regexp with `/regexp/`.
+      # * `b[reak] ... log: <message>`
+      #   * print `<message>` and continue without stopping. Each `{expr}` in `<message>` is replaced by its value.
+      #   * Only for a line or a method, and not with `do:` or `pre:`.
       # * `b[reak] if: <expr>`
       #   * break if: `<expr>` is true at any lines.
       #   * Note that this feature is super slow.
@@ -1226,7 +1231,7 @@ module DEBUGGER__
       return :retry
     rescue SystemExit
       raise
-    rescue PostmortemError => e
+    rescue PostmortemError, CommandError => e
       @ui.puts e.message
       return :retry
     rescue Exception => e
@@ -1479,20 +1484,36 @@ module DEBUGGER__
       end
     end
 
-    BREAK_KEYWORDS = %w(if: do: pre: path:).freeze
+    BREAK_KEYWORDS = %w(if: do: pre: path: log:).freeze
+    BREAK_KEYWORD = /(?:\A|\s+)(#{Regexp.union(BREAK_KEYWORDS).source})(?=\s|\z)/
 
     private def parse_break type, arg
       mode = :sig
       expr = Hash.new{|h, k| h[k] = []}
-      arg.split(' ').each{|w|
-        if BREAK_KEYWORDS.any?{|pat| w == pat}
-          mode = w[0..-2].to_sym
+      # The split keeps each keyword at an odd index.
+      arg.split(BREAK_KEYWORD, -1).each_with_index{|s, i|
+        if i.odd?
+          mode = s[0..-2].to_sym
+        elsif mode == :log
+          # a log message keeps its spaces
+          expr[:log] << s.strip
         else
-          expr[mode] << w
+          words = s.split(' ')
+          expr[mode].concat words unless words.empty?
         end
       }
       expr.default_proc = nil
       expr = expr.transform_values{|v| v.join(' ')}
+
+      if (log = expr[:log])
+        if type != 'break'
+          raise CommandError, "log: can not be used with #{type}"
+        elsif log.empty?
+          raise CommandError, "log: needs a message"
+        elsif expr[:do] || expr[:pre]
+          raise CommandError, "log: can not be used with do: or pre:"
+        end
+      end
 
       if (path = expr[:path]) && path =~ /\A\/(.*)\/\z/
         expr[:path] = Regexp.compile($1)
@@ -1511,16 +1532,18 @@ module DEBUGGER__
       cond = expr[:if]
       cmd  = expr[:cmd]
       path = expr[:path]
+      log  = expr[:log]
 
       case expr[:sig]
       when /\A(\d+)\z/
-        add_line_breakpoint @tc.location.path, $1.to_i, cond: cond, command: cmd
+        add_line_breakpoint @tc.location.path, $1.to_i, cond: cond, command: cmd, log_message: log
       when /\A(.+)[:\s+](\d+)\z/
-        add_line_breakpoint $1, $2.to_i, cond: cond, command: cmd
+        add_line_breakpoint $1, $2.to_i, cond: cond, command: cmd, log_message: log
       when /\A(.+)([\.\#])(.+)\z/
-        request_tc [:breakpoint, :method, $1, $2, $3, cond, cmd, path]
+        request_tc [:breakpoint, :method, $1, $2, $3, cond, cmd, path, log]
         return :noretry
       when nil
+        raise CommandError, "log: needs a line or a method" if log
         add_check_breakpoint cond, path, cmd
       else
         @ui.puts "Unknown breakpoint format: #{arg}"
@@ -2300,6 +2323,8 @@ module DEBUGGER__
         puts "\nStop by \##{i} #{bp}" if bp
       when :suspend_trap
         puts "\nStop by #{args.first}"
+      when :logpoint_output
+        puts args[1]
       end
     end
 

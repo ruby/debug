@@ -640,6 +640,9 @@ The `<…>` notation means the argument.
   * break and run `<command>`, and continue.
 * `b[reak] ... path: <path>`
   * break if the path matches to `<path>`. `<path>` can be a regexp with `/regexp/`.
+* `b[reak] ... log: <message>`
+  * print `<message>` and continue without stopping. Each `{expr}` in `<message>` is replaced by its value.
+  * Only for a line or a method, and not with `do:` or `pre:`.
 * `b[reak] if: <expr>`
   * break if: `<expr>` is true at any lines.
   * Note that this feature is super slow.
