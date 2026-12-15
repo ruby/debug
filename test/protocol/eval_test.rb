@@ -39,6 +39,32 @@ module DEBUGGER__
     end
   end
 
+  class EvaluateCommandThatAsksTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+      1| a = 1
+      2| b = 2
+      3| c = 3
+      4| d = 4
+    RUBY
+
+    # A DAP client cannot answer the confirmation, so nothing is removed.
+    def test_command_that_asks_does_nothing
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 2
+        req_add_breakpoint 4
+        req_continue
+        assert_line_num 2
+
+        assert_repl_result({value: '(rdbg:command) delete', type: nil}, ',delete')
+        assert_repl_result({value: '(rdbg:command) undisplay', type: nil}, ',undisplay')
+
+        req_continue
+        assert_line_num 4
+        req_terminate_debuggee
+      end
+    end
+  end
+
   class EvaluateOnSomeFramesTest < ProtocolTestCase
     PROGRAM = <<~RUBY
       1| a = 2

@@ -589,6 +589,13 @@ module DEBUGGER__
       send_response(req, **res)
     end
 
+    # A DAP client has no way to answer, so answer no: every question asks
+    # before removing something.
+    def ask prompt
+      puts "#{prompt.strip} -- can not be answered through DAP; nothing is done."
+      'n'
+    end
+
     def puts result = ""
       # STDERR.puts "puts: #{result}"
       send_event 'output', category: 'console', output: "#{result&.chomp}\n"
