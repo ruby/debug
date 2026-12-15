@@ -1585,6 +1585,21 @@ module DEBUGGER__
       # just ignore
     end
 
+    # Resolves klass_name at the top level, for a client that has no frame to resolve it in.
+    # Returns nil if it cannot be set; an undefined class or method leaves it pending.
+    def add_method_breakpoint klass_name, op, method_name, cond: nil, owner: nil
+      bp = MethodBreakpoint.new(TOPLEVEL_BINDING, klass_name, op, method_name, cond: cond, owner: owner)
+      begin
+        bp.enable
+      rescue NameError
+        Session.activate_method_added_trackers
+      rescue ScriptError # an autoload that fails
+        bp.delete
+        return nil
+      end
+      add_bp bp
+    end
+
     def add_iseq_breakpoint iseq, **kw
       bp = ISeqBreakpoint.new(iseq, [:line], **kw)
       add_bp bp

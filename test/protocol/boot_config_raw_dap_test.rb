@@ -66,8 +66,16 @@ module DEBUGGER__
             type: "response",
             command: "setFunctionBreakpoints",
             request_seq: 3,
-            success: false,
-            message: "Unsupported request"
+            success: true,
+            message: "Success",
+            body: {
+              breakpoints: [
+                {
+                  verified: false,
+                  message: /is not a method name/
+                }
+              ]
+            }
           },
           {
             seq: 5,

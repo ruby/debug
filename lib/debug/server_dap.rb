@@ -162,12 +162,14 @@ module DEBUGGER__
       @dap_line_base = arguments['linesStartAt1'] == false ? 0 : 1
       @dap_column_base = arguments['columnsStartAt1'] == false ? 0 : 1
       @dap_line_breakpoint_ids = {}.compare_by_identity
-      @next_dap_line_breakpoint_id = 0
+      @dap_function_breakpoint_ids = {}.compare_by_identity
+      @next_dap_breakpoint_id = 0
 
       # capability
       send_response(req,
              ## Supported
              supportsConfigurationDoneRequest: true,
+             supportsFunctionBreakpoints: true,
              supportsConditionalBreakpoints: true,
              supportTerminateDebuggee: true,
              supportsTerminateRequest: true,
@@ -416,6 +418,9 @@ module DEBUGGER__
       when 'setBreakpoints'
         set_dap_line_breakpoints(req, args)
 
+      when 'setFunctionBreakpoints'
+        set_dap_function_breakpoints(req, args)
+
       when 'setExceptionBreakpoints'
         if Hash === args
           filters = args['filters']
@@ -601,6 +606,7 @@ module DEBUGGER__
       SESSION.synchronize_line_breakpoints do
         SESSION.clear_breakpoints(@sock)
         @dap_line_breakpoint_ids.clear
+        @dap_function_breakpoint_ids.clear
       end
     end
 
@@ -630,7 +636,7 @@ module DEBUGGER__
           line = spec['line'] - dap_line_base + 1
           bp = SESSION.add_line_breakpoint(path, line, cond: spec['condition'], owner: @sock)
           if LineBreakpoint === bp
-            id = @next_dap_line_breakpoint_id += 1
+            id = @next_dap_breakpoint_id += 1
             @dap_line_breakpoint_ids[bp] = id
             dap_line_breakpoint(bp, id)
           else
@@ -638,6 +644,52 @@ module DEBUGGER__
           end
         end
         send_response req, breakpoints: results
+      end
+    end
+
+    # Only a constant path is accepted, so resolving the class evaluates no other code.
+    DAP_FUNCTION_NAME = /\A\s*((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)([.#])(\S+)\s*\z/
+
+    private def set_dap_function_breakpoints(req, args)
+      breakpoints = args['breakpoints'] if Hash === args
+      unless Array === breakpoints && breakpoints.all? { |bp|
+        Hash === bp && String === bp['name'] && (bp['condition'].nil? || String === bp['condition'])
+      }
+        return send_response req, success: false, message: 'Invalid function breakpoint arguments'
+      end
+
+      SESSION.synchronize_line_breakpoints do
+        SESSION.clear_breakpoints(@sock) { |bp| MethodBreakpoint === bp }
+        @dap_function_breakpoint_ids.clear
+
+        results = breakpoints.map do |spec|
+          unless DAP_FUNCTION_NAME =~ spec['name']
+            next {verified: false, message: "#{spec['name'].inspect} is not a method name like Foo#bar (instance method) or Foo.bar (singleton method)"}
+          end
+
+          if bp = SESSION.add_method_breakpoint($1, $2, $3, cond: spec['condition'], owner: @sock)
+            id = @next_dap_breakpoint_id += 1
+            @dap_function_breakpoint_ids[bp] = id
+            dap_function_breakpoint(bp, id)
+          else
+            {verified: false, message: "Could not set a breakpoint on #{spec['name']}"}
+          end
+        end
+        send_response req, breakpoints: results
+      end
+    end
+
+    private def dap_function_breakpoint(bp, id)
+      if bp.enabled?
+        res = {id: id, verified: true}
+        path, line = bp.method&.source_location
+        if line && (local_path = UI_DAP.remote_to_local_path(path))
+          res[:source] = {name: File.basename(local_path), path: local_path}
+          res[:line] = line - 1 + dap_line_base
+        end
+        res
+      else
+        {id: id, verified: false, message: "#{bp.sig} is not defined yet (the class name is resolved at the top level)"}
       end
     end
 
@@ -682,7 +734,9 @@ module DEBUGGER__
         end
 
         body = {reason: reason, description: text, text: text, threadId: tid, allThreadsStopped: true}
-        ids = breakpoints&.filter_map { |hit| @dap_line_breakpoint_ids[hit] } if @dap_line_breakpoint_ids
+        ids = breakpoints&.filter_map { |hit|
+          @dap_line_breakpoint_ids&.[](hit) || @dap_function_breakpoint_ids&.[](hit)
+        }
         body[:hitBreakpointIds] = ids if ids && !ids.empty?
         send_event 'stopped', **body
       when :suspend_trap

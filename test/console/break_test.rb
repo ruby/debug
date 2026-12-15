@@ -204,6 +204,19 @@ module DEBUGGER__
       end
     end
 
+    def test_breakpoints_on_a_parent_and_a_child_class_share_a_stop
+      debug_code(program) do
+        type "c"
+        type "b A#bar"
+        type "b B#bar"
+        type "c"
+        assert_line_text(/Stop by #0  BP - Method  A#bar/)
+        type "c"
+        assert_line_num 18
+        type "c"
+      end
+    end
+
     class PathOptionTest < ConsoleTestCase
       def extra_file
         <<~RUBY
