@@ -3,7 +3,24 @@
 require_relative '../support/protocol_test_case'
 
 module DEBUGGER__
+  module DAPPendingFunctionBreakpointHelper
+    private
+
+    # Continues, and checks the breakpoint event sent when the method gets defined. Returns the stop.
+    def continue_after_enabled(bp, line:)
+      send_request 'continue', threadId: 1
+      event = find_response :event, 'breakpoint', 'V<D'
+      assert_equal 'changed', event.dig(:body, :reason)
+      enabled = event.dig(:body, :breakpoint)
+      assert_equal bp.fetch(:id), enabled.fetch(:id)
+      assert_equal true, enabled.fetch(:verified)
+      assert_equal line, enabled.fetch(:line)
+      find_response :event, 'stopped', 'V<D'
+    end
+  end
+
   class DAPFunctionBreakpointTest < ProtocolTestCase
+    include DAPPendingFunctionBreakpointHelper
     PROGRAM = <<~RUBY
        1| class Foo
        2|   def bar(n)
@@ -26,7 +43,7 @@ module DEBUGGER__
         assert_equal false, bp.fetch(:verified)
         assert_match(/Foo#bar is not defined yet/, bp.fetch(:message))
 
-        assert_stop req_continue, line: 3, ids: [bp.fetch(:id)]
+        assert_stop continue_after_enabled(bp, line: 2), line: 3, ids: [bp.fetch(:id)]
         assert_eval_result 'watch', 'n', {type: 'Integer', value: '0'}, 0
 
         req_terminate_debuggee
@@ -122,6 +139,7 @@ module DEBUGGER__
   end
 
   class DAPFunctionBreakpointBeforeLoadTest < ProtocolTestCase
+    include DAPPendingFunctionBreakpointHelper
     def program(path)
       <<~RUBY
         1| require_relative #{path.dump}
@@ -163,7 +181,7 @@ module DEBUGGER__
           bp, = response.dig(:body, :breakpoints)
           assert_equal false, bp.fetch(:verified)
 
-          stop = req_continue
+          stop = continue_after_enabled(bp, line: 3)
           assert_equal 'breakpoint', stop.dig(:body, :reason)
           assert_equal [bp.fetch(:id)], stop.dig(:body, :hitBreakpointIds)
           frames = send_dap_request('stackTrace', threadId: stop.dig(:body, :threadId)).dig(:body, :stackFrames)
