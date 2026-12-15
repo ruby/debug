@@ -171,6 +171,7 @@ module DEBUGGER__
              supportsConfigurationDoneRequest: true,
              supportsFunctionBreakpoints: true,
              supportsConditionalBreakpoints: true,
+             supportsHitConditionalBreakpoints: true,
              supportTerminateDebuggee: true,
              supportsTerminateRequest: true,
              exceptionBreakpointFilters: [
@@ -195,7 +196,6 @@ module DEBUGGER__
              supportsDelayedStackTraceLoading: true,
 
              ## Will be supported
-             # supportsHitConditionalBreakpoints:
              # supportsSetVariable: true,
              # supportSuspendDebuggee:
              # supportsLogPoints:
@@ -622,8 +622,7 @@ module DEBUGGER__
       requested_path = source['path'] if Hash === source
       breakpoints = args['breakpoints'] if Hash === args
       unless Array === breakpoints && breakpoints.all? { |bp|
-        Hash === bp && Integer === bp['line'] && bp['line'] >= dap_line_base &&
-          (bp['condition'].nil? || String === bp['condition'])
+        Hash === bp && Integer === bp['line'] && bp['line'] >= dap_line_base && dap_conditions_valid?(bp)
       }
         return send_response req, success: false, message: 'Invalid line breakpoint arguments'
       end
@@ -641,7 +640,10 @@ module DEBUGGER__
 
         results = breakpoints.map do |spec|
           line = spec['line'] - dap_line_base + 1
-          bp = SESSION.add_line_breakpoint(path, line, cond: spec['condition'], owner: @sock)
+          hit_condition, error = dap_hit_condition(spec)
+          next error if error
+
+          bp = SESSION.add_line_breakpoint(path, line, cond: spec['condition'], hit_condition: hit_condition, owner: @sock)
           if LineBreakpoint === bp
             id = @next_dap_breakpoint_id += 1
             @dap_line_breakpoint_ids[bp] = id
@@ -654,6 +656,23 @@ module DEBUGGER__
       end
     end
 
+    private def dap_conditions_valid?(spec)
+      (spec['condition'].nil? || String === spec['condition']) &&
+        (spec['hitCondition'].nil? || String === spec['hitCondition'])
+    end
+
+    # Returns [hit_condition, nil], or [nil, an unverified result] if it cannot be parsed.
+    private def dap_hit_condition(spec)
+      str = spec['hitCondition']
+      return [nil, nil] if str.nil? || str.strip.empty?
+
+      if hit_condition = Breakpoint.parse_hit_condition(str)
+        [hit_condition, nil]
+      else
+        [nil, {verified: false, message: "#{str.inspect} is not a hit condition like 3 (the 3rd hit), >= 3 or % 3 (every 3rd hit)"}]
+      end
+    end
+
     DAP_CONSTANT_PATH = /(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*/
     # Foo#bar, Foo.bar, or Foo::bar (a singleton method, as Ruby calls it).
     DAP_FUNCTION_NAME = /\A\s*(#{DAP_CONSTANT_PATH})(?:([.#])(\S+)|::([a-z_]\w*[?!=]?))\s*\z/
@@ -661,7 +680,7 @@ module DEBUGGER__
     private def set_dap_function_breakpoints(req, args)
       breakpoints = args['breakpoints'] if Hash === args
       unless Array === breakpoints && breakpoints.all? { |bp|
-        Hash === bp && String === bp['name'] && (bp['condition'].nil? || String === bp['condition'])
+        Hash === bp && String === bp['name'] && dap_conditions_valid?(bp)
       }
         return send_response req, success: false, message: 'Invalid function breakpoint arguments'
       end
@@ -675,8 +694,10 @@ module DEBUGGER__
             next {verified: false, message: "#{spec['name'].inspect} is not a method name like Foo#bar (instance method) or Foo.bar (singleton method)"}
           end
           op, method_name = m[4] ? ['.', m[4]] : [m[2], m[3]]
+          hit_condition, error = dap_hit_condition(spec)
+          next error if error
 
-          if bp = SESSION.add_method_breakpoint(m[1], op, method_name, cond: spec['condition'], owner: @sock)
+          if bp = SESSION.add_method_breakpoint(m[1], op, method_name, cond: spec['condition'], hit_condition: hit_condition, owner: @sock)
             id = @next_dap_breakpoint_id += 1
             @dap_function_breakpoint_ids[bp] = id
             dap_function_breakpoint(bp, id)
