@@ -1,12 +1,5 @@
 # DAP conformance
 
-## Phase 0 inventory
-
-The [DAP implementation inventory](dap-inventory.md) maps all 45 standard
-requests to their handlers and response definitions, accounts for all 17
-events and 42 adapter capability fields, and records the observed behavior
-of selected requests through the development client.
-
 ## StackTrace
 
 The reference is the repository's [DAP schema](debugAdapterProtocol.json),
