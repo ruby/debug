@@ -22,12 +22,13 @@ end
 module DEBUGGER__
   # ruby/ruby's CI sets RUBY_TEST_TIMEOUT_SCALE on slow runners.
   TEST_TIMEOUT_SCALE = ENV['RUBY_TEST_TIMEOUT_SCALE'].to_f.then{|scale| scale > 0 ? scale : 1}
+  # A console test mode slower than this is reported to STDERR even if it passes.
   TEST_STANDARD_TIMEOUT_SEC = 10
   TEST_TIMEOUT_SEC = ENV['RUBY_DEBUG_TIMEOUT_SEC']&.to_i || (TEST_STANDARD_TIMEOUT_SEC * TEST_TIMEOUT_SCALE).ceil
 
   class TestCase < Test::Unit::TestCase
     TestInfo = Struct.new(:queue, :mode, :prompt_pattern, :remote_info,
-                          :backlog, :last_backlog, :internal_info)
+                          :backlog, :last_backlog, :internal_info, :started_at, :timeline)
 
     RemoteInfo = Struct.new(:r, :w, :pid, :sock_path, :port, :reader_thread, :debuggee_backlog)
 
