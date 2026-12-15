@@ -20,7 +20,7 @@ module DEBUGGER__
       @initialize_arguments = {supportsVariableType: false, supportsVariablePaging: false}
       run_protocol_scenario PROGRAM, cdp: false do
         initialize_response = find_response :command, 'initialize', 'V<D'
-        assert_not_include initialize_response.fetch(:body), :supportsFunctionBreakpoints
+        assert_equal true, initialize_response.dig(:body, :supportsFunctionBreakpoints)
         assert_equal true, initialize_response.dig(:body, :supportsDelayedStackTraceLoading)
         find_response :event, 'stopped', 'V<D'
         evaluation = send_dap_request 'evaluate', expression: '[42]'

@@ -502,7 +502,7 @@ module DEBUGGER__
   class MethodBreakpoint < Breakpoint
     attr_reader :sig_method_name, :method, :klass
 
-    def initialize b, klass_name, op, method_name, cond: nil, command: nil, path: nil
+    def initialize b, klass_name, op, method_name, cond: nil, command: nil, path: nil, owner: nil
       @sig_klass_name = klass_name
       @sig_op = op
       @sig_method_name = method_name
@@ -512,21 +512,51 @@ module DEBUGGER__
       @klass = nil
       @method = nil
       @cond_class = nil
-      @key = "#{klass_name}#{op}#{method_name}".freeze
+      @method_id = nil
+      @sig = "#{klass_name}#{op}#{method_name}".freeze
+      @key = owner ? [@sig, owner].freeze : @sig
 
-      super(cond, command, path, do_enable: false)
+      super(cond, command, path, do_enable: false, owner: owner)
     end
+
+    # {[owner, name] => [bp, ...]}; each list is replaced, not changed, so a hook can read it without the lock.
+    ENABLED = {}
+    ENABLED_LOCK = Mutex.new
 
     def setup
       @tp = TracePoint.new(:call){|tp|
-        next if !safe_eval(tp.binding, @cond) if @cond
-        next if @cond_class && !tp.self.kind_of?(@cond_class)
+        # All breakpoints on a method see the same call; the first serves one stop for all.
+        peers = ENABLED[@method_id] || [self]
+        next unless peers.first.equal?(self)
 
         caller_location = caller_locations(2, 1).first.to_s
-        next if skip_path?(caller_location)
+        hits = peers.select { |bp| bp.hit?(tp, caller_location) }
+        next if hits.empty?
 
-        suspend
+        auto_continue = hits.all? { |bp| bp.command && bp.command[2] }
+        hits.each { |bp| bp.prepare_suspend(auto_continue: auto_continue) }
+        primary = hits.find { |bp| bp.owner.nil? } || hits.first
+        ThreadClient.current.on_breakpoint(tp, primary, breakpoints: hits)
       }
+    end
+
+    attr_reader :command
+
+    def hit? tp, caller_location
+      return false if @cond && !safe_eval(tp.binding, @cond)
+      return false if @cond_class && !tp.self.kind_of?(@cond_class)
+      !skip_path?(caller_location)
+    end
+
+    def disable
+      if id = @method_id
+        ENABLED_LOCK.synchronize do
+          rest = ENABLED.fetch(id, []).reject { |bp| bp.equal?(self) }
+          rest.empty? ? ENABLED.delete(id) : ENABLED[id] = rest
+        end
+        @method_id = nil
+      end
+      super
     end
 
     def eval_class_name
@@ -579,6 +609,11 @@ module DEBUGGER__
           end
         end
 
+        unless @method_id
+          @method_id = [@method.owner, @method.name].freeze
+          ENABLED_LOCK.synchronize { ENABLED[@method_id] = [*ENABLED[@method_id], self] }
+        end
+
       rescue ArgumentError
         raise if retried
         retried = true
@@ -605,7 +640,7 @@ module DEBUGGER__
     end
 
     def sig
-      @key
+      @sig
     end
 
     def to_s

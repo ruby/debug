@@ -1,0 +1,165 @@
+# frozen_string_literal: true
+
+require_relative '../support/protocol_test_case'
+
+module DEBUGGER__
+  class DAPFunctionBreakpointTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+       1| class Foo
+       2|   def bar(n)
+       3|     n * 2
+       4|   end
+       5|
+       6|   def self.baz
+       7|     :baz
+       8|   end
+       9| end
+      10| x = 0
+      11| 3.times { |i| Foo.new.bar(i) }
+      12| Foo.baz
+      13| a = 1
+    RUBY
+
+    def test_pending_function_breakpoint_stops_once_the_method_is_defined
+      run_protocol_scenario PROGRAM, cdp: false do
+        bp, = set_function_breakpoints({name: 'Foo#bar'})
+        assert_equal false, bp.fetch(:verified)
+        assert_match(/Foo#bar is not defined yet/, bp.fetch(:message))
+
+        assert_stop req_continue, line: 3, ids: [bp.fetch(:id)]
+        assert_eval_result 'watch', 'n', {type: 'Integer', value: '0'}, 0
+
+        req_terminate_debuggee
+      end
+    end
+
+    def test_function_breakpoints_on_defined_methods
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 10
+        req_continue
+        assert_line_num 10
+
+        bar, baz = set_function_breakpoints({name: 'Foo#bar', condition: 'n == 2'}, {name: 'Foo.baz'})
+        [[bar, 2], [baz, 6]].each do |bp, line|
+          assert_equal true, bp.fetch(:verified), bp.inspect
+          assert_equal line, bp.fetch(:line)
+          assert_equal File.realpath(temp_file_path), File.realpath(bp.dig(:source, :path))
+        end
+        assert_not_equal bar.fetch(:id), baz.fetch(:id)
+
+        assert_stop req_continue, line: 3, ids: [bar.fetch(:id)]
+        assert_eval_result 'watch', 'n', {type: 'Integer', value: '2'}, 0
+        assert_stop req_continue, line: 7, ids: [baz.fetch(:id)]
+
+        req_terminate_debuggee
+      end
+    end
+
+    def test_function_breakpoints_are_replaced
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 10
+        req_continue
+
+        set_function_breakpoints({name: 'Foo#bar'})
+        set_function_breakpoints
+        req_add_breakpoint 13
+        req_continue
+        assert_line_num 13
+
+        req_terminate_debuggee
+      end
+    end
+
+    def test_names_that_are_not_methods_are_rejected
+      run_protocol_scenario PROGRAM, cdp: false do
+        results = set_function_breakpoints({name: 'bar'}, {name: 'foo#bar'}, {name: 'Foo#'}, {name: 'Foo#bar; exit'})
+        assert_equal 4, results.size
+        results.each do |bp|
+          assert_equal false, bp.fetch(:verified)
+          assert_match(/is not a method name/, bp.fetch(:message))
+        end
+
+        req_add_breakpoint 13
+        req_continue
+        assert_line_num 13
+
+        req_terminate_debuggee
+      end
+    end
+
+    def test_console_and_dap_breakpoints_on_one_method_stop_once
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 10
+        req_continue
+        send_dap_request 'evaluate', expression: ',break Foo#bar', context: 'repl'
+        assert_line_num 10
+        bp, = set_function_breakpoints({name: 'Foo#bar'})
+
+        3.times do |i|
+          assert_stop req_continue, line: 3, ids: [bp.fetch(:id)]
+          assert_eval_result 'watch', 'n', {type: 'Integer', value: i.to_s}, 0
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
+    private
+
+    def set_function_breakpoints(*breakpoints)
+      response = send_dap_request 'setFunctionBreakpoints', breakpoints: breakpoints
+      results = response.dig(:body, :breakpoints)
+      assert_equal breakpoints.size, results.size
+      results
+    end
+
+    def assert_stop(stop, line:, ids:)
+      assert_dap_response :StoppedEvent, stop
+      assert_equal 'breakpoint', stop.dig(:body, :reason)
+      assert_equal ids, stop.dig(:body, :hitBreakpointIds)
+      assert_line_num line
+    end
+  end
+
+  class DAPFunctionBreakpointBeforeLoadTest < ProtocolTestCase
+    def program(path)
+      <<~RUBY
+        1| require_relative #{path.dump}
+        2| Lib::Worker.new.run(3)
+        3| a = 1
+      RUBY
+    end
+
+    def extra_file
+      <<~RUBY
+        module Lib
+          class Worker
+            def run(n)
+              n + 1
+            end
+          end
+        end
+      RUBY
+    end
+
+    def test_breakpoint_set_before_its_file_is_loaded_takes_effect
+      with_extra_tempfile do |extra|
+        run_protocol_scenario program(extra.path), cdp: false do
+          response = send_dap_request 'setFunctionBreakpoints', breakpoints: [{name: 'Lib::Worker#run'}]
+          bp, = response.dig(:body, :breakpoints)
+          assert_equal false, bp.fetch(:verified)
+
+          stop = req_continue
+          assert_equal 'breakpoint', stop.dig(:body, :reason)
+          assert_equal [bp.fetch(:id)], stop.dig(:body, :hitBreakpointIds)
+          frames = send_dap_request('stackTrace', threadId: stop.dig(:body, :threadId)).dig(:body, :stackFrames)
+          assert_equal File.realpath(extra.path), File.realpath(frames.first.dig(:source, :path))
+          assert_equal 4, frames.first.fetch(:line)
+          assert_eval_result 'watch', 'n', {type: 'Integer', value: '3'}, 0
+
+          req_terminate_debuggee
+        end
+      end
+    end
+  end
+end

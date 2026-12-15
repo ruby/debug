@@ -210,11 +210,14 @@ and the debuggee remains available for a new connection using native paths.
 
 ## Phase 1 follow-up decisions
 
-- Function breakpoints are unadvertised until the adapter can install and
-  replace them. Requests from clients that still send them receive the normal
-  unsupported-request error. The raw boot fixture proceeds through the rest
-  of configuration after the error, and the scenario harness also boots
-  without issuing the request.
+- Function breakpoints take a method name, `Foo#bar` for an instance method
+  or `Foo.bar` for a singleton method. The class must be a constant path and
+  is resolved at the top level, because the request names no frame. A method
+  that is not defined yet is reported as unverified and becomes active when it
+  is defined. Breakpoints on one method, from the console or a client, share a
+  stop. `hitCondition` is not supported. A pending breakpoint that becomes
+  active sends no `breakpoint` event yet: the method is defined on a debuggee
+  thread, and the event would have to be passed to the session thread first.
 - Malformed exception breakpoint options fail before the adapter clears
   existing catch breakpoints. The regression resumes after the rejected
   request and reaches the previously registered exception breakpoint.
