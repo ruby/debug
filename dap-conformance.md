@@ -174,10 +174,16 @@ checks that the adapter acknowledges it and that an attached debuggee
 resumes and finishes. Default termination after `launch` is tracked
 separately because it changes the debuggee lifecycle.
 
-A malformed argument object or a non-boolean `terminateDebuggee` returns
-an error before changing breakpoints or execution. A second regression
-continues to an existing breakpoint after these errors on the same
-connection.
+A malformed argument object or a non-boolean `terminateDebuggee` or
+`suspendDebuggee` returns an error before changing breakpoints or execution.
+A second regression continues to an existing breakpoint after these errors on
+the same connection.
+
+`suspendDebuggee: true` (advertised by `supportSuspendDebuggee`) leaves a
+stopped debuggee stopped, and pauses a running one, until a client attaches;
+its `configurationDone` reports the stop with a `stopped` event, unless it
+attaches with `nonstop`. `terminateDebuggee: true` wins over it. The
+breakpoints of the client that disconnected are removed as on any disconnect.
 
 ## Coordinate bases
 

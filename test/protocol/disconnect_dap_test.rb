@@ -58,6 +58,7 @@ module DEBUGGER__
         [
           [{ terminateDebuggee: 'false' }, /terminateDebuggee/],
           [{ terminateDebuggee: nil }, /terminateDebuggee/],
+          [{ suspendDebuggee: 'true' }, /suspendDebuggee/],
           ['invalid argument object', /arguments/],
         ].each do |arguments, message|
           send type: 'request', command: 'disconnect', arguments: arguments
@@ -98,6 +99,64 @@ module DEBUGGER__
 
         req_dap_disconnect(terminate_debuggee: false)
         assert_equal 'breakpoint conditions: true true false', debuggee_output('breakpoint conditions:')
+      end
+    end
+
+    # The program ends unless it stays stopped, and then nothing can attach.
+    def test_disconnect_with_suspendDebuggee_keeps_a_stopped_debuggee_stopped
+      run_protocol_scenario "1| a = 1\n2| puts 'dap disconnect resumed'\n", cdp: false do
+        send_dap_request 'disconnect', terminateDebuggee: false, suspendDebuggee: true
+        close_reader
+
+        attach_to_dap_server
+        assert_reattached
+        stop = find_response :event, 'stopped', 'V<D'
+        assert_equal 'pause', stop.dig(:body, :reason)
+        assert_line_num 1
+        assert_not_include @remote_info.debuggee_backlog.map(&:chomp), 'dap disconnect resumed'
+
+        req_terminate_debuggee
+      end
+    end
+
+    # A new connection pauses a running debuggee anyway; this one stops before that.
+    def test_disconnect_with_suspendDebuggee_stops_a_running_debuggee
+      program = <<~RUBY
+        1| loop do
+        2|   puts 'tick'
+        3|   sleep 0.05
+        4| end
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'continue', threadId: 1
+        Timeout.timeout(TIMEOUT_SEC) { sleep 0.01 until ticks > 0 }
+        send_dap_request 'disconnect', terminateDebuggee: false, suspendDebuggee: true
+        close_reader
+
+        sleep 0.3 # for the pause to take effect
+        stopped_at = ticks
+        sleep 0.5
+        assert_equal stopped_at, ticks
+
+        attach_to_dap_server
+        assert_reattached
+        find_response :event, 'stopped', 'V<D'
+        req_terminate_debuggee
+      end
+    end
+
+    def test_terminateDebuggee_wins_over_suspendDebuggee
+      run_protocol_scenario PROGRAM, cdp: false do
+        send_dap_request 'disconnect', terminateDebuggee: true, suspendDebuggee: true
+        close_reader
+      end
+    end
+
+    def test_suspend_capability_is_advertised
+      run_protocol_scenario "1| a = 1\n", cdp: false do
+        response = find_response :command, 'initialize', 'V<D'
+        assert_equal true, response.dig(:body, :supportSuspendDebuggee)
+        req_terminate_debuggee
       end
     end
 
@@ -143,6 +202,10 @@ module DEBUGGER__
         end
         line.chomp
       end
+    end
+
+    def ticks
+      @remote_info.debuggee_backlog.count { |line| line.chomp == 'tick' }
     end
 
     def suspend_debugee

@@ -351,21 +351,32 @@ module DEBUGGER__
       end
     end
 
-    def readline prompt
-      input = (sock(skip: CONFIG[:skip_bp]) do |s|
-        next unless s
+    # Left by a DAP disconnect with suspendDebuggee: wait for the next client's commands.
+    KEEP_SUSPENDED = Object.new.freeze
 
-        if @repl
-          raise "not in subsession, but received: #{line.inspect}" unless @session.in_subsession?
-          line = "input #{Process.pid}"
-          DEBUGGER__.debug{ "send: #{line}" }
-          s.puts line
+    def readline prompt
+      prev_q = nil
+      input = nil
+      loop do
+        input = sock(skip: CONFIG[:skip_bp]) do |s|
+          next unless s
+
+          if @repl
+            raise "not in subsession, but received: #{line.inspect}" unless @session.in_subsession?
+            line = "input #{Process.pid}"
+            DEBUGGER__.debug{ "send: #{line}" }
+            s.puts line
+          end
+          # The queue of a closed connection can still be here; take the next one's.
+          sleep 0.01 until (q = @q_msg) && !q.equal?(prev_q)
+          prev_q = q
+          q.pop.tap{|msg|
+            DEBUGGER__.debug{ "readline: #{msg.inspect}" }
+          }
         end
-        sleep 0.01 until @q_msg
-        @q_msg.pop.tap{|msg|
-          DEBUGGER__.debug{ "readline: #{msg.inspect}" }
-        }
-      end || 'continue')
+        break unless KEEP_SUSPENDED.equal?(input)
+      end
+      input ||= 'continue'
 
       if input.is_a?(String)
         input.strip

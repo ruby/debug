@@ -198,10 +198,10 @@ module DEBUGGER__
              supportsLoadedSourcesRequest: true,
              supportsExceptionInfoRequest: true,
              supportsBreakpointLocationsRequest: true,
+             supportSuspendDebuggee: true,
 
              ## Will be supported
              # supportsSetVariable: true,
-             # supportSuspendDebuggee:
              # supportsDataBreakpoints:
 
              ## Possible?
@@ -478,18 +478,29 @@ module DEBUGGER__
           return send_response req, success: false, message: 'terminateDebuggee must be a boolean'
         end
 
+        suspend = args.fetch("suspendDebuggee", false)
+        unless suspend == true || suspend == false
+          return send_response req, success: false, message: 'suspendDebuggee must be a boolean'
+        end
+
         clear_dap_breakpoints
         send_response req
 
         if SESSION.in_subsession?
           if terminate
             @q_msg << 'kill!'
+          elsif suspend
+            @q_msg << UI_ServerBase::KEEP_SUSPENDED
           else
             @q_msg << 'continue'
           end
         else
           if terminate
             @q_msg << 'kill!'
+            pause
+          elsif suspend
+            # A stop that reads this connection's queue finds the marker.
+            @q_msg << UI_ServerBase::KEEP_SUSPENDED
             pause
           end
         end
