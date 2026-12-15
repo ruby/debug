@@ -1789,6 +1789,11 @@ module DEBUGGER__
       !@subsession_stack.empty?
     end
 
+    # can be called by other threads
+    def serving_thread_client
+      @tc if in_subsession?
+    end
+
     ## event
 
     def synchronize_line_breakpoints(&block)

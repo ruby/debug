@@ -407,12 +407,10 @@ module DEBUGGER__
 
         if @nonstop
           @q_msg << 'continue'
-        else
-          if SESSION.in_subsession?
-            send_event 'stopped', reason: 'pause',
-                                  threadId: 1, # maybe ...
-                                  allThreadsStopped: true
-          end
+        elsif tc = SESSION.serving_thread_client
+          send_event 'stopped', reason: 'pause',
+                                threadId: tc.id,
+                                allThreadsStopped: true
         end
 
       when 'setBreakpoints'
