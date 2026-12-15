@@ -34,6 +34,26 @@ module DEBUGGER__
       end
     end
 
+    # A method breakpoint can log only from the debug console.
+    def test_method_breakpoint_log_from_the_debug_console
+      run_protocol_scenario PROGRAM, cdp: false do
+        send_dap_request 'evaluate', expression: ',break Object#work log: work({i})', context: 'repl'
+        set_line_breakpoints({line: 7})
+
+        req_continue
+        assert_line_num 7
+
+        outputs = logpoint_outputs
+        assert_equal %w[work(0) work(1) work(2) work(3) work(10)], outputs.map { |o| o[:output].chomp }
+        outputs.each do |o|
+          assert_equal File.realpath(temp_file_path), File.realpath(o.dig(:source, :path))
+          assert_equal 1, o[:line]
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
     def test_logpoint_with_conditions_braces_and_errors
       run_protocol_scenario PROGRAM, cdp: false do
         set_line_breakpoints({line: 2, condition: 'i.odd?', hitCondition: '2', logMessage: '{[i].map { |x| x * 10 }} {no_such_name} {'}, {line: 7})

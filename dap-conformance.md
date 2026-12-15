@@ -248,7 +248,9 @@ and the debuggee remains available for a new connection using native paths.
   debuggee thread evaluates and sends the message before it goes on, so a
   program that ends right after cannot drop it. A logpoint hit in a signal
   handler logs nothing, because the handler cannot take the lock that sending
-  takes. Function breakpoints take no `logMessage` in DAP.
+  takes. Function breakpoints take no `logMessage` in DAP; a method breakpoint
+  set from the debug console with `,break Class#method log: <message>` logs
+  with the method's source and the line where it is defined.
 - `breakpointLocations` lists the lines from `line` to `endLine` where a line
   breakpoint set on the line stops on that line; one set on another line moves
   to the nearest line after it. The lines are found as a breakpoint finds

@@ -804,9 +804,10 @@ module DEBUGGER__
       when :logpoint_output
         bp, text = args
         body = {category: 'console', output: "#{text}\n"}
-        if local_path = UI_DAP.remote_to_local_path(bp.path)
+        path, line = bp.is_a?(LineBreakpoint) ? [bp.path, bp.line] : bp.method&.source_location
+        if path && (local_path = UI_DAP.remote_to_local_path(path))
           body[:source] = {name: File.basename(local_path), path: local_path}
-          body[:line] = bp.line - 1 + dap_line_base
+          body[:line] = line - 1 + dap_line_base
         end
         send_event 'output', **body
       when :line_breakpoint_changed
