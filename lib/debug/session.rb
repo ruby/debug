@@ -1805,6 +1805,11 @@ module DEBUGGER__
     end
 
     # can be called by other threads
+    def loaded_source_paths
+      @sr.loaded_paths
+    end
+
+    # can be called by other threads
     def serving_thread_client
       @tc if in_subsession?
     end

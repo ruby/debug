@@ -220,6 +220,11 @@ and the debuggee remains available for a new connection using native paths.
   holds. A hit condition that cannot be parsed is reported as unverified, and
   the breakpoint is not set. Each breakpoint keeps its own count; the count
   starts over when a reloaded file replaces a line breakpoint.
+- `loadedSources` lists the files loaded while debugging and the `.rb` files
+  in `$LOADED_FEATURES`, which names files required before the debugger
+  started. It leaves out the debugger's own files and the names of features
+  built into Ruby, such as `thread.rb`. A path is given as the stack trace
+  gives it, mapped with `localfs` or `localfsMap`.
 - Malformed exception breakpoint options fail before the adapter clears
   existing catch breakpoints. The regression resumes after the rejected
   request and reaches the previously registered exception breakpoint.

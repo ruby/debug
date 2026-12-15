@@ -194,12 +194,12 @@ module DEBUGGER__
              supportsEvaluateForHovers: true,
              supportsCompletionsRequest: true,
              supportsDelayedStackTraceLoading: true,
+             supportsLoadedSourcesRequest: true,
 
              ## Will be supported
              # supportsSetVariable: true,
              # supportSuspendDebuggee:
              # supportsLogPoints:
-             # supportsLoadedSourcesRequest:
              # supportsDataBreakpoints:
              # supportsBreakpointLocationsRequest:
 
@@ -526,6 +526,8 @@ module DEBUGGER__
                       success: false, message: 'cancelled',
                       result: "Reverse Continue is not supported. Only \"Step back\" is supported."
       ## query
+      when 'loadedSources'
+        send_response req, sources: dap_loaded_sources
       when 'threads'
         send_response req, threads: SESSION.managed_thread_clients.map{|tc|
           { id: tc.id,
@@ -594,6 +596,18 @@ module DEBUGGER__
     def ask prompt
       puts "#{prompt.strip} -- can not be answered through DAP; nothing is done."
       'n'
+    end
+
+    DEBUGGER_LIB_DIR = File.join(__dir__, '')
+
+    # The files loaded while debugging, and the files required before the debugger started.
+    private def dap_loaded_sources
+      # $LOADED_FEATURES also names features built into Ruby, such as "thread.rb".
+      required = $LOADED_FEATURES.select { |path| path.end_with?('.rb') && File.absolute_path?(path) && File.exist?(path) }
+      paths = SESSION.loaded_source_paths | required
+      paths.reject { |path| path.start_with?(DEBUGGER_LIB_DIR) }.map do |path|
+        {name: File.basename(path), path: UI_DAP.remote_to_local_path(path) || path}
+      end
     end
 
     def puts result = ""
