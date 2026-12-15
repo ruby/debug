@@ -3,6 +3,11 @@
 ## Basic functionality
 
 * Support Fibers and Ractors
+* A stop that another thread reaches while one is being served waits in
+  `@deferred_suspends` and is served later even if its thread is gone by
+  then. A thread killed meanwhile gets a prompt whose commands nobody reads,
+  and a child forked right after a stop ends can inherit a stop of a thread
+  it does not have. Both look rare; not reproduced.
 
 ## UI
 
@@ -44,3 +49,6 @@
   requiring `server_dap.rb` in `DAPOverwrittenClassMethod`. The same test
   passed in the subsequent full schema-enabled protocol run and in isolation.
   The crash happened during the handshake, before the first breakpoint reply.
+* Selecting protocol tests with `-n` or `-t`
+  (`ruby -Ilib -Itest test/protocol/threads_test.rb -t SomeTest`) prints
+  nothing and exits 0, while running the whole file works.
