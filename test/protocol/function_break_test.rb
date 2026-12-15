@@ -39,7 +39,7 @@ module DEBUGGER__
         req_continue
         assert_line_num 10
 
-        bar, baz = set_function_breakpoints({name: 'Foo#bar', condition: 'n == 2'}, {name: 'Foo.baz'})
+        bar, baz = set_function_breakpoints({name: 'Foo#bar', condition: 'n == 2'}, {name: '::Foo::baz'})
         [[bar, 2], [baz, 6]].each do |bp, line|
           assert_equal true, bp.fetch(:verified), bp.inspect
           assert_equal line, bp.fetch(:line)
@@ -72,8 +72,8 @@ module DEBUGGER__
 
     def test_names_that_are_not_methods_are_rejected
       run_protocol_scenario PROGRAM, cdp: false do
-        results = set_function_breakpoints({name: 'bar'}, {name: 'foo#bar'}, {name: 'Foo#'}, {name: 'Foo#bar; exit'})
-        assert_equal 4, results.size
+        results = set_function_breakpoints({name: 'bar'}, {name: 'foo#bar'}, {name: 'Foo#'}, {name: 'Foo#bar; exit'}, {name: 'Foo::Bar'})
+        assert_equal 5, results.size
         results.each do |bp|
           assert_equal false, bp.fetch(:verified)
           assert_match(/is not a method name/, bp.fetch(:message))

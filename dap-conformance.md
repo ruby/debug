@@ -211,11 +211,12 @@ and the debuggee remains available for a new connection using native paths.
 ## Phase 1 follow-up decisions
 
 - Function breakpoints take a method name, `Foo#bar` for an instance method
-  or `Foo.bar` for a singleton method. The class must be a constant path and
-  is resolved at the top level, because the request names no frame. A method
-  that is not defined yet is reported as unverified and becomes active when it
-  is defined. Breakpoints on one method, from the console or a client, share a
-  stop. `hitCondition` is not supported. A pending breakpoint that becomes
+  or `Foo.bar` (also `Foo::bar`) for a singleton method. The class must be a
+  constant path and is resolved from the top level with `Object.const_get`,
+  because the request names no frame. A method that is not defined yet is
+  reported as unverified and becomes active when it is defined, also in a
+  file loaded later. Breakpoints on one method, from the console or a client,
+  share a stop. `hitCondition` is not supported. A pending breakpoint that becomes
   active sends no `breakpoint` event yet: the method is defined on a debuggee
   thread, and the event would have to be passed to the session thread first.
 - Malformed exception breakpoint options fail before the adapter clears

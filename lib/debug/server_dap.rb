@@ -649,8 +649,9 @@ module DEBUGGER__
       end
     end
 
-    # Only a constant path is accepted, so resolving the class evaluates no other code.
-    DAP_FUNCTION_NAME = /\A\s*((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)([.#])(\S+)\s*\z/
+    DAP_CONSTANT_PATH = /(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*/
+    # Foo#bar, Foo.bar, or Foo::bar (a singleton method, as Ruby calls it).
+    DAP_FUNCTION_NAME = /\A\s*(#{DAP_CONSTANT_PATH})(?:([.#])(\S+)|::([a-z_]\w*[?!=]?))\s*\z/
 
     private def set_dap_function_breakpoints(req, args)
       breakpoints = args['breakpoints'] if Hash === args
@@ -665,11 +666,12 @@ module DEBUGGER__
         @dap_function_breakpoint_ids.clear
 
         results = breakpoints.map do |spec|
-          unless DAP_FUNCTION_NAME =~ spec['name']
+          unless m = DAP_FUNCTION_NAME.match(spec['name'])
             next {verified: false, message: "#{spec['name'].inspect} is not a method name like Foo#bar (instance method) or Foo.bar (singleton method)"}
           end
+          op, method_name = m[4] ? ['.', m[4]] : [m[2], m[3]]
 
-          if bp = SESSION.add_method_breakpoint($1, $2, $3, cond: spec['condition'], owner: @sock)
+          if bp = SESSION.add_method_breakpoint(m[1], op, method_name, cond: spec['condition'], owner: @sock)
             id = @next_dap_breakpoint_id += 1
             @dap_function_breakpoint_ids[bp] = id
             dap_function_breakpoint(bp, id)
