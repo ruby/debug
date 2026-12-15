@@ -117,6 +117,23 @@ module DEBUGGER__
       end
     end
 
+    def test_reconnect_after_a_malformed_frame_does_not_keep_dap_breakpoints
+      program = <<~'RUBY'
+        1| STDIN.gets
+        2| puts "stale breakpoint: #{!!$stale_breakpoint}"
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        req_add_breakpoint 2, cond: '($stale_breakpoint = true) && false'
+        assert_line_num 1
+        @sock.write "not a DAP header\r\n"
+        close_reader
+        attach_to_dap_server
+        assert_reattached
+        @remote_info.w.puts 'resume'
+        assert_equal 'stale breakpoint: false', debuggee_output('stale breakpoint:')
+      end
+    end
+
     private
 
     def debuggee_output(prefix)

@@ -28,10 +28,6 @@
 * Debug port for monitoring
 * Track remaining DAP lifecycle, evaluation, and capability decisions in
   [the Phase 1 conformance notes](dap-conformance.md#phase-1-follow-up-decisions).
-* DAP line breakpoints stay registered when the client disconnects
-  abnormally (a malformed frame, for example), because
-  `clear_dap_breakpoints` runs only on a normal end or `ECONNRESET`. The
-  next client cannot remove them with an empty `setBreakpoints`.
 
 ## Tests
 
