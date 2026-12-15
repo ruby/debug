@@ -747,6 +747,11 @@ module DEBUGGER__
                        path: file_path,
                      }
         end
+      when :method_breakpoint_enabled
+        bp, = args
+        if id = @dap_function_breakpoint_ids&.[](bp)
+          send_event 'breakpoint', reason: 'changed', breakpoint: dap_function_breakpoint(bp, id)
+        end
       when :line_breakpoint_changed
         previous, bp = args
         if id = @dap_line_breakpoint_ids&.delete(previous)

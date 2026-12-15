@@ -210,8 +210,10 @@ and the debuggee remains available for a new connection using native paths.
   reported as unverified and becomes active when it is defined, also in a
   file loaded later. Breakpoints on one method, from the console or a client,
   share a stop. A pending breakpoint that becomes
-  active sends no `breakpoint` event yet: the method is defined on a debuggee
-  thread, and the event would have to be passed to the session thread first.
+  active sends a `breakpoint` event (`changed`, verified, with the method's
+  source and line) from the debuggee thread that defines the method, under
+  the lock that `setFunctionBreakpoints` holds, so the event follows the
+  response that gave the breakpoint its id.
 - Line and function breakpoints take a `hitCondition`: `N` stops at the Nth
   hit, `OP N` with `==`, `!=`, `>`, `>=`, `<` or `<=` compares the hit count,
   and `% N` stops at every Nth hit. A hit is counted when the `condition`

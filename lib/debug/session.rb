@@ -1905,12 +1905,18 @@ module DEBUGGER__
     private def try_pending_method_breakpoints
       resolved = true
 
-      @bps.each_value{|bp|
-        next unless MethodBreakpoint === bp
+      # A DAP client changes @bps and its breakpoint IDs under this lock.
+      synchronize_line_breakpoints do
+        @bps.each_value{|bp|
+          next unless MethodBreakpoint === bp
 
-        bp.try_enable(added: true) if bp.method.nil? && yield(bp)
-        resolved = false if !bp.enabled?
-      }
+          if bp.method.nil? && yield(bp)
+            bp.try_enable(added: true)
+            @ui.event :method_breakpoint_enabled, bp if bp.enabled?
+          end
+          resolved = false if !bp.enabled?
+        }
+      end
 
       Session.deactivate_method_added_trackers if resolved
       resolved
