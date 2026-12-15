@@ -200,8 +200,10 @@ module DEBUGGER__
              supportsBreakpointLocationsRequest: true,
              supportSuspendDebuggee: true,
 
-             ## Will be supported
-             # supportsSetVariable: true,
+             ## Not for now: see "Not supported for now" in dap-conformance.md
+             # supportsSetVariable:
+             # supportsSetExpression:
+             # supportsSingleThreadExecutionRequests:
              # supportsDataBreakpoints:
 
              ## Possible?
@@ -212,9 +214,7 @@ module DEBUGGER__
              # supportedChecksumAlgorithms:
              # supportsRestartRequest:
              # supportsValueFormattingOptions:
-             # supportsDelayedStackTraceLoading:
              # supportsTerminateThreadsRequest:
-             # supportsSetExpression:
              # supportsClipboardContext:
 
              ## Never

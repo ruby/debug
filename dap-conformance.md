@@ -119,6 +119,25 @@ and closed the client connection. It now returns a failed response on the
 same connection. The regression checks that the debuggee remains stopped at
 the original breakpoint until the client explicitly continues it.
 
+### Not supported for now
+
+These are left out on purpose; each can be revisited if a client needs it.
+
+- `setVariable` and `setExpression`: `evaluate` with an assignment does the
+  same, such as `x = 1`, `obj.name = 'a'` or `h[:k] = 1`, and answers with
+  the new value. Only editing a value in a client's Variables or Watch view
+  is missing. `setVariable` would need a way to write each kind of entry
+  (local, instance variable, element), and entries that the debugger adds
+  for display cannot be written.
+- `singleThread` on `continue` and the stepping requests
+  (`supportsSingleThreadExecutionRequests`): every thread resumes together.
+  Resuming one thread while the others stay stopped easily deadlocks: the
+  running thread waits forever for a `Mutex` or a `Queue` that a stopped
+  thread holds.
+- Data breakpoints (`supportsDataBreakpoints`): the console's `watch @ivar`
+  is the nearest feature, but it covers only instance variables and checks
+  the value on every line, which is too slow to offer as a data breakpoint.
+
 ## Completion input
 
 `CompletionsArguments` defaults an omitted `line` to the first line.
@@ -272,8 +291,8 @@ and the debuggee remains available for a new connection using native paths.
 - Keep the observed disconnect default of allowing both launch and attach
   debuggees to finish. Launch configures an already started process. Follow up
   on how process ownership and VS Code Stop should determine the default.
-  `suspendDebuggee` is unadvertised. Keeping a process suspended without a
-  client needs a reconnect and ownership policy.
+  `suspendDebuggee` keeps the debuggee stopped for the next client (see
+  [Disconnect arguments](#disconnect-arguments)).
 - DAP line and exception replacement and connection cleanup remove only
   breakpoints owned by that DAP connection. Line breakpoint replacement on
   reload retains its owner. A console line breakpoint and a DAP line
