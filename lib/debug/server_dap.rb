@@ -283,7 +283,7 @@ module DEBUGGER__
       @session.process_group.sync do
         raise RetryBecauseCantRead unless IO.select([@sock], nil, nil, 0)
 
-        case @sock.gets
+        case line = @sock.gets
         when /Content-Length: (\d+)/
           b = @sock.read(2)
           raise b.inspect unless b == "\r\n"
@@ -294,7 +294,7 @@ module DEBUGGER__
         when nil
           nil
         else
-          raise "unrecognized line: #{l} (#{l.size} bytes)"
+          raise "unrecognized line: #{line.inspect}"
         end
       end
     rescue RetryBecauseCantRead
@@ -324,10 +324,10 @@ module DEBUGGER__
       while req = recv_request
         process_request(req)
       end
-      clear_dap_breakpoints
     rescue Errno::ECONNRESET
-      clear_dap_breakpoints
     ensure
+      # Also after an error, such as a malformed frame: the next client cannot remove them.
+      clear_dap_breakpoints
       send_event :terminated unless @sock.closed?
     end
 
