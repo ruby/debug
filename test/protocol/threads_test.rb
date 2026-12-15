@@ -217,5 +217,38 @@ module DEBUGGER__
       end
     end
   end
+
+  class DAPAttachToStoppedWorkerTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+       1| worker = Thread.new do
+       2|   Thread.current.name = 'dap-worker'
+       3|   binding.b
+       4|   :done
+       5| end
+       6| worker.join
+    RUBY
+
+    def test_initial_stop_reports_the_stopped_thread
+      run_protocol_scenario PROGRAM, cdp: false do
+        stopped = find_response :event, 'stopped', 'V<D'
+        threads = send_dap_request('threads').dig(:body, :threads)
+        worker = threads.find { |thread| thread.fetch(:name).end_with?(' dap-worker') }
+        assert_not_nil worker, threads.inspect
+        assert_equal worker.fetch(:id), stopped.dig(:body, :threadId)
+
+        req_terminate_debuggee
+      end
+    end
+
+    private
+
+    # Run without the initial stop on the main thread, so the worker is stopped when the client attaches.
+    def setup_unix_domain_socket_remote_debuggee
+      sock_path = DEBUGGER__.create_unix_domain_socket_name + "-#{$ruby_debug_test_num += 1}"
+      remote_info = setup_remote_debuggee("#{RDBG_EXECUTABLE} -O --nonstop --sock-path=#{sock_path} #{temp_file_path}")
+      remote_info.sock_path = sock_path
+      remote_info
+    end
+  end
 end
 
