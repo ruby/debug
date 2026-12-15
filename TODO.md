@@ -28,13 +28,6 @@
 * Debug port for monitoring
 * Track remaining DAP lifecycle, evaluation, and capability decisions in
   [the Phase 1 conformance notes](dap-conformance.md#phase-1-follow-up-decisions).
-* A command that asks for confirmation (`,del` without a breakpoint number,
-  for example) hangs a DAP session: `UI_ServerBase#ask` writes the console
-  protocol line `ask <pid> ...` to the DAP socket and waits for an answer
-  that a DAP client cannot send. When the client then disconnects, `ask`
-  returns `nil`, and reporting the resulting `NoMethodError` kills the
-  session thread because `UI_DAP#puts` does not accept an Array.
-  Same on v1.11.2.
 * DAP line breakpoints stay registered when the client disconnects
   abnormally (a malformed frame, for example), because
   `clear_dap_breakpoints` runs only on a normal end or `ECONNRESET`. The
