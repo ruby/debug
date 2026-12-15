@@ -86,7 +86,7 @@ module DEBUGGER__
     end
 
     def debug_code(program, remote: true, verbose: false, &test_steps)
-      Timeout.timeout(60) do
+      Timeout.timeout(TIMEOUT_SEC * 6) do
         prepare_test_environment(program, test_steps) do
           if remote && !NO_REMOTE && MULTITHREADED_TEST
             begin

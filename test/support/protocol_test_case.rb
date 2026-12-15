@@ -41,7 +41,7 @@ module DEBUGGER__
     # API
 
     def run_protocol_scenario program, dap: true, cdp: true, &scenario
-      Timeout.timeout(30) do
+      Timeout.timeout(TIMEOUT_SEC * 3) do
         write_temp_file(strip_line_num(program))
         execute_dap_scenario scenario if dap
         execute_cdp_scenario scenario if cdp
@@ -656,7 +656,7 @@ module DEBUGGER__
       end
     end
 
-    TIMEOUT_SEC = (ENV['RUBY_DEBUG_TIMEOUT_SEC'] || 10).to_i
+    TIMEOUT_SEC = TEST_TIMEOUT_SEC
 
     def assert_dap_response expected_def, result_res
       return unless defined? DAP_HASH
