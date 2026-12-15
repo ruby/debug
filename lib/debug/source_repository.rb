@@ -33,6 +33,10 @@ module DEBUGGER__
         @loaded_file_map = {} # path => nil
       end
 
+      def loaded_paths
+        @loaded_file_map.keys
+      end
+
       def add iseq, src
         # only manage loaded file names
         if (path = (iseq.absolute_path || iseq.path)) && File.exist?(path)
@@ -72,6 +76,11 @@ module DEBUGGER__
 
       def initialize
         @files = {} # filename => SrcInfo
+        @loaded_paths = {}
+      end
+
+      def loaded_paths
+        @loaded_paths.keys
       end
 
       def add iseq, src
@@ -79,6 +88,7 @@ module DEBUGGER__
 
         if path && File.exist?(path)
           reloaded = @files.has_key? path
+          @loaded_paths[path] = true
 
           if src
             add_iseq iseq, src
