@@ -7,6 +7,8 @@ module DEBUGGER__
   class UI_LocalConsole < UI_Base
     def initialize
       @console = Console.new
+      # Escape codes are noise in a file or a pipe.
+      CONFIG.set_config(no_color: true) unless $stdout.tty?
     end
 
     def remote?
@@ -74,6 +76,8 @@ module DEBUGGER__
       when nil
         $stdout.puts
       end
+      # Redirected to a file, logpoints must show while the program runs.
+      $stdout.flush
     end
 
     def readline prompt = '(rdbg)'
