@@ -1587,8 +1587,8 @@ module DEBUGGER__
 
     # klass_name is a constant path resolved from the top level, for a client that has no frame.
     # Returns nil if it cannot be set; an undefined class or method leaves it pending.
-    def add_method_breakpoint klass_name, op, method_name, cond: nil, owner: nil
-      bp = MethodBreakpoint.new(nil, klass_name, op, method_name, cond: cond, owner: owner)
+    def add_method_breakpoint klass_name, op, method_name, cond: nil, hit_condition: nil, owner: nil
+      bp = MethodBreakpoint.new(nil, klass_name, op, method_name, cond: cond, hit_condition: hit_condition, owner: owner)
       begin
         bp.enable
       rescue NameError

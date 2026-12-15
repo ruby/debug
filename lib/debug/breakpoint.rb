@@ -6,18 +6,49 @@ module DEBUGGER__
   class Breakpoint
     include SkipPathHelper
 
-    attr_reader :key, :skip_src, :owner
+    attr_reader :key, :skip_src, :owner, :hit_condition
 
-    def initialize cond, command, path, do_enable: true, owner: nil
+    def initialize cond, command, path, do_enable: true, owner: nil, hit_condition: nil
       @deleted = false
       @owner = owner
 
       @cond = cond
       @command = command
       @path = path
+      @hit_condition = hit_condition
+      @hit_count = 0
 
       setup
       enable if do_enable
+    end
+
+    HIT_CONDITION = /\A\s*(==|!=|>=|<=|>|<|%)?\s*(\d+)\s*\z/
+
+    # "N" (the Nth hit) or "OP N" with OP one of == != > >= < <= % (every Nth hit).
+    # Returns [op, n], or nil if str is not one of them.
+    def self.parse_hit_condition str
+      if HIT_CONDITION =~ str
+        op, n = ($1 || '=='), $2.to_i
+        [op, n] unless op == '%' && n == 0
+      end
+    end
+
+    # Counts a hit whose condition holds. No lock: a signal handler can get here,
+    # and two threads hitting at once may miss one count.
+    def hit_counted?
+      return true unless @hit_condition
+
+      count = @hit_count += 1
+      op, n = @hit_condition
+      case op
+      when '==' then count == n
+      when '!=' then count != n
+      when '>'  then count > n
+      when '>=' then count >= n
+      when '<'  then count < n
+      when '<=' then count <= n
+      when '%'  then count % n == 0
+      end
     end
 
     def safe_eval b, expr
@@ -175,7 +206,7 @@ module DEBUGGER__
       end
 
       def suspend_on?(tp)
-        return @breakpoints.any? { |bp| !bp.deleted? } if @breakpoints.none?(&:cond)
+        return @breakpoints.any? { |bp| !bp.deleted? } if @breakpoints.none? { |bp| bp.cond || bp.hit_condition }
 
         hits = matching_breakpoints(tp)
         # Reuse the conditions checked by the step's TracePoint.
@@ -201,12 +232,13 @@ module DEBUGGER__
     def self.copy bp, root_iseq
       nbp = LineBreakpoint.new bp.path, bp.line,
                                cond: bp.cond, oneshot: bp.oneshot, hook_call: bp.hook_call,
-                               command: bp.command, skip_activate: true, owner: bp.owner
+                               command: bp.command, skip_activate: true, owner: bp.owner,
+                               hit_condition: bp.hit_condition
       nbp.try_activate root_iseq
       nbp
     end
 
-    def initialize path, line, cond: nil, oneshot: false, hook_call: true, command: nil, skip_activate: false, skip_src: false, owner: nil
+    def initialize path, line, cond: nil, oneshot: false, hook_call: true, command: nil, skip_activate: false, skip_src: false, owner: nil, hit_condition: nil
       @line = line
       @oneshot = oneshot
       @hook_call = hook_call
@@ -216,7 +248,7 @@ module DEBUGGER__
       @iseq = nil
       @type = nil
 
-      super(cond, command, path, do_enable: false, owner: owner)
+      super(cond, command, path, do_enable: false, owner: owner, hit_condition: hit_condition)
       update_key
 
       try_activate unless skip_activate
@@ -232,7 +264,7 @@ module DEBUGGER__
     end
 
     def condition_met?(tp)
-      !@cond || safe_eval(tp.binding, @cond)
+      (!@cond || safe_eval(tp.binding, @cond)) && hit_counted?
     end
 
     private def update_key
@@ -502,7 +534,7 @@ module DEBUGGER__
   class MethodBreakpoint < Breakpoint
     attr_reader :sig_method_name, :method, :klass
 
-    def initialize b, klass_name, op, method_name, cond: nil, command: nil, path: nil, owner: nil
+    def initialize b, klass_name, op, method_name, cond: nil, command: nil, path: nil, owner: nil, hit_condition: nil
       @sig_klass_name = klass_name
       @sig_op = op
       @sig_method_name = method_name
@@ -516,7 +548,7 @@ module DEBUGGER__
       @sig = "#{klass_name}#{op}#{method_name}".freeze
       @key = owner ? [@sig, owner].freeze : @sig
 
-      super(cond, command, path, do_enable: false, owner: owner)
+      super(cond, command, path, do_enable: false, owner: owner, hit_condition: hit_condition)
     end
 
     # {[owner, name] => [bp, ...]}; each list is replaced, not changed, so a hook can read it without the lock.
@@ -545,7 +577,7 @@ module DEBUGGER__
     def hit? tp, caller_location
       return false if @cond && !safe_eval(tp.binding, @cond)
       return false if @cond_class && !tp.self.kind_of?(@cond_class)
-      !skip_path?(caller_location)
+      !skip_path?(caller_location) && hit_counted?
     end
 
     def disable
