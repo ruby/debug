@@ -243,6 +243,12 @@ and the debuggee remains available for a new connection using native paths.
   program that ends right after cannot drop it. A logpoint hit in a signal
   handler logs nothing, because the handler cannot take the lock that sending
   takes. Function breakpoints take no `logMessage` in DAP.
+- `breakpointLocations` lists the lines from `line` to `endLine` where a line
+  breakpoint set on the line stops on that line; one set on another line moves
+  to the nearest line after it. The lines are found as a breakpoint finds
+  them: in the file's loaded code, or, before the file is loaded, in the file
+  compiled from disk (compiling it does not load it). Columns are not given. A
+  file that cannot be found or compiled has no locations.
 - Malformed exception breakpoint options fail before the adapter clears
   existing catch breakpoints. The regression resumes after the rejected
   request and reaches the previously registered exception breakpoint.

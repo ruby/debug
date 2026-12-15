@@ -380,10 +380,25 @@ module DEBUGGER__
     end
 
     def try_activate root_iseq = nil
+      candidates = enum_for(:iterate_iseq, root_iseq).map { |iseq| [iseq, LineBreakpoint.line_events(iseq)] }
+      nearest = LineBreakpoint.nearest_iseq(candidates, line, @hook_call)
+
+      if nearest
+        activate_exact nearest.iseq, nearest.events, nearest.line
+      end
+    end
+
+    # {line => events}, with the lines sorted.
+    def self.line_events iseq
+      iseq.traceable_lines_norec(line_events = {})
+      line_events.sort.to_h
+    end
+
+    # candidates: [[iseq, line_events], ...]
+    def self.nearest_iseq candidates, line, hook_call
       nearest = nil # NearestISeq
-      iterate_iseq root_iseq do |iseq|
-        iseq.traceable_lines_norec(line_events = {})
-        lines = line_events.keys.sort
+      candidates.each do |iseq, line_events|
+        lines = line_events.keys
 
         if !lines.empty? && lines.last >= line
           nline = lines.bsearch{|l| line <= l}
@@ -391,24 +406,48 @@ module DEBUGGER__
 
           next if events == [:RUBY_EVENT_B_CALL]
 
-          if @hook_call &&
+          if hook_call &&
             events.include?(:RUBY_EVENT_CALL) &&
-            self.line == iseq.first_lineno
+            line == iseq.first_lineno
             nline = iseq.first_lineno
           end
 
           if !nearest || ((line - nline).abs < (line - nearest.line).abs)
             nearest = NearestISeq.new(iseq, nline, events)
-          elsif @hook_call &&
+          elsif hook_call &&
                 nearest.line == iseq.first_line &&
                 events.include?(:RUBY_EVENT_CALL)
             nearest = NearestISeq.new(iseq, nline, events)
           end
         end
       end
+      nearest
+    end
 
-      if nearest
-        activate_exact nearest.iseq, nearest.events, nearest.line
+    STOP_EVENTS = %i(RUBY_EVENT_CALL RUBY_EVENT_LINE RUBY_EVENT_RETURN RUBY_EVENT_B_RETURN RUBY_EVENT_END).freeze
+
+    # The lines in first..last where a breakpoint set on the line stops on that line,
+    # found as try_activate finds them: in the loaded iseqs of path, or in path compiled
+    # if none is loaded. Raises SyntaxError or SystemCallError if path cannot be compiled.
+    def self.stop_lines path, first, last
+      loaded = []
+      ObjectSpace.each_iseq do |iseq|
+        loaded << iseq if DEBUGGER__.compare_path((iseq.absolute_path || iseq.path), path) && iseq.type != :ensure
+      end
+
+      if loaded.empty?
+        # Compiling fires no script_compiled, so the debugger does not take it as loaded.
+        iseqs = [RubyVM::InstructionSequence.compile_file(path)]
+        iseqs.each { |iseq| iseq.each_child { |child| iseqs << child } }
+      else
+        iseqs = loaded
+      end
+      events = iseqs.to_h { |iseq| [iseq, line_events(iseq)] }
+
+      (first..last).select do |line|
+        candidates = iseqs.filter_map { |iseq| [iseq, events[iseq]] if loaded.empty? || iseq.first_lineno <= line }
+        nearest = nearest_iseq(candidates, line, true)
+        nearest && nearest.line == line && nearest.events.any? { |ev| STOP_EVENTS.include?(ev) }
       end
     end
 

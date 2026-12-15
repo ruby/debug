@@ -197,12 +197,12 @@ module DEBUGGER__
              supportsDelayedStackTraceLoading: true,
              supportsLoadedSourcesRequest: true,
              supportsExceptionInfoRequest: true,
+             supportsBreakpointLocationsRequest: true,
 
              ## Will be supported
              # supportsSetVariable: true,
              # supportSuspendDebuggee:
              # supportsDataBreakpoints:
-             # supportsBreakpointLocationsRequest:
 
              ## Possible?
              # supportsRestartFrame:
@@ -528,6 +528,8 @@ module DEBUGGER__
       ## query
       when 'loadedSources'
         send_response req, sources: dap_loaded_sources
+      when 'breakpointLocations'
+        dap_breakpoint_locations req, args
       when 'threads'
         send_response req, threads: SESSION.managed_thread_clients.map{|tc|
           { id: tc.id,
@@ -671,6 +673,25 @@ module DEBUGGER__
         end
         send_response req, breakpoints: results
       end
+    end
+
+    private def dap_breakpoint_locations(req, args)
+      source = args['source'] if Hash === args
+      requested_path = source['path'] if Hash === source
+      first = args['line'] if Hash === args
+      last = args.fetch('endLine', first) if Hash === args
+      unless String === requested_path && Integer === first && first >= dap_line_base && Integer === last && last >= first
+        return send_response req, success: false, message: 'Invalid breakpoint location arguments'
+      end
+
+      lines =
+        begin
+          path = UI_DAP.local_to_remote_path(requested_path)
+          path ? LineBreakpoint.stop_lines(SESSION.resolve_path(path), first - dap_line_base + 1, last - dap_line_base + 1) : []
+        rescue SyntaxError, SystemCallError
+          []
+        end
+      send_response req, breakpoints: lines.map { |line| {line: line - 1 + dap_line_base} }
     end
 
     private def dap_conditions_valid?(spec)
