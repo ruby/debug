@@ -172,6 +172,7 @@ module DEBUGGER__
              supportsFunctionBreakpoints: true,
              supportsConditionalBreakpoints: true,
              supportsHitConditionalBreakpoints: true,
+             supportsLogPoints: true,
              supportTerminateDebuggee: true,
              supportsTerminateRequest: true,
              exceptionBreakpointFilters: [
@@ -200,7 +201,6 @@ module DEBUGGER__
              ## Will be supported
              # supportsSetVariable: true,
              # supportSuspendDebuggee:
-             # supportsLogPoints:
              # supportsDataBreakpoints:
              # supportsBreakpointLocationsRequest:
 
@@ -637,7 +637,8 @@ module DEBUGGER__
       requested_path = source['path'] if Hash === source
       breakpoints = args['breakpoints'] if Hash === args
       unless Array === breakpoints && breakpoints.all? { |bp|
-        Hash === bp && Integer === bp['line'] && bp['line'] >= dap_line_base && dap_conditions_valid?(bp)
+        Hash === bp && Integer === bp['line'] && bp['line'] >= dap_line_base && dap_conditions_valid?(bp) &&
+          (bp['logMessage'].nil? || String === bp['logMessage'])
       }
         return send_response req, success: false, message: 'Invalid line breakpoint arguments'
       end
@@ -658,7 +659,8 @@ module DEBUGGER__
           hit_condition, error = dap_hit_condition(spec)
           next error if error
 
-          bp = SESSION.add_line_breakpoint(path, line, cond: spec['condition'], hit_condition: hit_condition, owner: @sock)
+          log_message = spec['logMessage'] unless spec['logMessage']&.empty?
+          bp = SESSION.add_line_breakpoint(path, line, cond: spec['condition'], hit_condition: hit_condition, log_message: log_message, owner: @sock)
           if LineBreakpoint === bp
             id = @next_dap_breakpoint_id += 1
             @dap_line_breakpoint_ids[bp] = id
@@ -767,6 +769,14 @@ module DEBUGGER__
         if id = @dap_function_breakpoint_ids&.[](bp)
           send_event 'breakpoint', reason: 'changed', breakpoint: dap_function_breakpoint(bp, id)
         end
+      when :logpoint_output
+        bp, text = args
+        body = {category: 'console', output: "#{text}\n"}
+        if local_path = UI_DAP.remote_to_local_path(bp.path)
+          body[:source] = {name: File.basename(local_path), path: local_path}
+          body[:line] = bp.line - 1 + dap_line_base
+        end
+        send_event 'output', **body
       when :line_breakpoint_changed
         previous, bp = args
         if id = @dap_line_breakpoint_ids&.delete(previous)

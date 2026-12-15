@@ -108,6 +108,7 @@ module DEBUGGER__
       s << " if: #{@cond}"        if defined?(@cond) && @cond
       s << " pre: #{@command[1]}" if defined?(@command) && @command && @command[1]
       s << " do: #{@command[2]}"  if defined?(@command) && @command && @command[2]
+      s << " log: #{@log_message}" if defined?(@log_message) && @log_message
       s
     end
 
@@ -165,7 +166,7 @@ module DEBUGGER__
   end
 
   class LineBreakpoint < Breakpoint
-    attr_reader :path, :line, :iseq, :cond, :oneshot, :hook_call, :command, :location_key
+    attr_reader :path, :line, :iseq, :cond, :oneshot, :hook_call, :command, :location_key, :log_message
 
     class Hook
       attr_reader :iseq, :event
@@ -175,6 +176,8 @@ module DEBUGGER__
         @breakpoints = []
         @tp = TracePoint.new(event) do |tp|
           hits = breakpoints_for_stop(tp)
+          logs, hits = hits.partition(&:log_message)
+          logs.each { |bp| bp.log(tp) } unless logs.empty? || ThreadClient.current.management?
           next if hits.empty?
 
           hits.each { |bp| bp.delete_on_hit if bp.oneshot? }
@@ -206,13 +209,13 @@ module DEBUGGER__
       end
 
       def suspend_on?(tp)
-        return @breakpoints.any? { |bp| !bp.deleted? } if @breakpoints.none? { |bp| bp.cond || bp.hit_condition }
+        return @breakpoints.any? { |bp| !bp.deleted? } if @breakpoints.none? { |bp| bp.cond || bp.hit_condition || bp.log_message }
 
         hits = matching_breakpoints(tp)
-        # Reuse the conditions checked by the step's TracePoint.
+        # Reuse the conditions checked by the step's TracePoint; the hook logs the logpoints among them.
         depth = DEBUGGER__.frame_depth - 1
         (Thread.current[:DEBUGGER__line_bp_hits] ||= {}.compare_by_identity)[self] = [hits, depth]
-        !hits.empty?
+        hits.any? { |bp| !bp.log_message }
       end
 
       private def breakpoints_for_stop(tp)
@@ -233,13 +236,14 @@ module DEBUGGER__
       nbp = LineBreakpoint.new bp.path, bp.line,
                                cond: bp.cond, oneshot: bp.oneshot, hook_call: bp.hook_call,
                                command: bp.command, skip_activate: true, owner: bp.owner,
-                               hit_condition: bp.hit_condition
+                               hit_condition: bp.hit_condition, log_message: bp.log_message
       nbp.try_activate root_iseq
       nbp
     end
 
-    def initialize path, line, cond: nil, oneshot: false, hook_call: true, command: nil, skip_activate: false, skip_src: false, owner: nil, hit_condition: nil
+    def initialize path, line, cond: nil, oneshot: false, hook_call: true, command: nil, skip_activate: false, skip_src: false, owner: nil, hit_condition: nil, log_message: nil
       @line = line
+      @log_message = log_message
       @oneshot = oneshot
       @hook_call = hook_call
       @skip_src = skip_src
@@ -265,6 +269,26 @@ module DEBUGGER__
 
     def condition_met?(tp)
       (!@cond || safe_eval(tp.binding, @cond)) && hit_counted?
+    end
+
+    # {expr}, which may hold balanced braces.
+    LOG_EXPRESSION = /\{(?<expr>(?:[^{}]|\{\g<expr>\})*)\}/
+
+    # Prints the log message with each {expr} replaced by its value, as "#{expr}" would.
+    # Sent on this thread, so that the program cannot end before it is.
+    def log tp
+      b = tp.binding
+      text = @log_message.gsub(LOG_EXPRESSION) {
+        expr = $~[:expr]
+        begin
+          b.eval(expr).to_s
+        rescue Exception => e
+          e.inspect
+        end
+      }
+      SESSION.logpoint_output self, text
+    rescue ThreadError
+      # in a signal handler, which cannot take the lock that sending takes
     end
 
     private def update_key

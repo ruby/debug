@@ -231,6 +231,17 @@ and the debuggee remains available for a new connection using native paths.
   backtrace and the `cause` chain as nested `innerException`; `typeName` is
   the last segment of the class name, and `fullTypeName` the whole name. A
   thread stopped elsewhere gets an error response.
+- A line breakpoint with a non-empty `logMessage` is a logpoint: it does not
+  stop, also not a `next` or a `step`, and sends an `output` event in the
+  `console` category with the breakpoint's `source` and `line`. Each `{expr}`,
+  which may hold balanced braces, is replaced with the value's `to_s`, as
+  `"#{expr}"` would (`{x.inspect}` for the inspected form). An expression that
+  raises is replaced with the exception's `inspect`, and the debuggee goes on.
+  A logpoint logs only when its `condition` and `hitCondition` hold. The
+  debuggee thread evaluates and sends the message before it goes on, so a
+  program that ends right after cannot drop it. A logpoint hit in a signal
+  handler logs nothing, because the handler cannot take the lock that sending
+  takes. Function breakpoints take no `logMessage` in DAP.
 - Malformed exception breakpoint options fail before the adapter clears
   existing catch breakpoints. The regression resumes after the rejected
   request and reaches the previously registered exception breakpoint.

@@ -1820,6 +1820,11 @@ module DEBUGGER__
       @line_breakpoint_lock.synchronize(&block)
     end
 
+    # can be called by other threads
+    def logpoint_output bp, text
+      @ui.event :logpoint_output, bp, text
+    end
+
     def add_line_breakpoint_hook(bp, event)
       key = bp.location_key
       hooks = @line_breakpoint_hooks[key] || []
