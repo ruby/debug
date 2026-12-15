@@ -95,6 +95,33 @@ module DEBUGGER__
     end
   end
 
+  class BreakAtInheritedMethodBeforeDefinitionTest < ConsoleTestCase
+    def program
+      <<~RUBY
+     1| class Base
+     2|   def run
+     3|     :ok
+     4|   end
+     5| end
+     6|
+     7| class Worker < Base
+     8| end
+     9|
+    10| Worker.new.run
+      RUBY
+    end
+
+    # Worker defines no method itself, so only the end of its body can resolve the breakpoint.
+    def test_break_on_an_inherited_method_before_its_class_is_defined
+      debug_code(program) do
+        type 'b Worker#run'
+        type 'c'
+        assert_line_num 3
+        type 'c'
+      end
+    end
+  end
+
   class BreakAtClassMethodsTest < ConsoleTestCase
     def program
       <<~RUBY

@@ -644,6 +644,10 @@ module DEBUGGER__
       @sig
     end
 
+    def klass_name? name
+      @sig_klass_name.delete_prefix('::') == name
+    end
+
     def to_s
       if @method
         loc = @method.source_location || []
