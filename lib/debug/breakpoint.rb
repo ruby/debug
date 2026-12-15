@@ -561,7 +561,8 @@ module DEBUGGER__
 
     def eval_class_name
       return @klass if @klass
-      @klass = @klass_eval_binding.eval(@sig_klass_name)
+      # Without a binding, the name is a constant path from the top level.
+      @klass = @klass_eval_binding ? @klass_eval_binding.eval(@sig_klass_name) : Object.const_get(@sig_klass_name)
       @klass_eval_binding = nil
       @klass
     end
