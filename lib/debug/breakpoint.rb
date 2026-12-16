@@ -792,12 +792,15 @@ module DEBUGGER__
       @klass
     end
 
+    # The program can override these on its classes; the DAP reader thread must not run its code.
+    MODULE_INSTANCE_METHOD = Module.instance_method(:instance_method)
+
     def search_method
       case @sig_op
       when '.'
-        @method = @klass.method(@sig_method_name)
+        @method = M_METHOD.bind_call(@klass, @sig_method_name)
       when '#'
-        @method = @klass.instance_method(@sig_method_name)
+        @method = MODULE_INSTANCE_METHOD.bind_call(@klass, @sig_method_name)
       else
         raise "Unknown op: #{@sig_op}"
       end
@@ -830,14 +833,15 @@ module DEBUGGER__
           @cond_class = @klass if @method.owner != @klass
         else # '.'
           begin
-            @cond_class = @klass.singleton_class if @method.owner != @klass.singleton_class
+            singleton_class = M_SINGLETON_CLASS.bind_call(@klass)
+            @cond_class = singleton_class if @method.owner != singleton_class
           rescue TypeError
           end
         end
 
         unless @method_id
           # Taken from the owner so a subclass's or an instance's breakpoint meets its parent's; a redefinition gets a new key.
-          @method_id = @method.owner.instance_method(@method.name)
+          @method_id = MODULE_INSTANCE_METHOD.bind_call(@method.owner, @method.name)
           ENABLED_LOCK.synchronize { ENABLED[@method_id] = [*ENABLED[@method_id], self] }
         end
 
@@ -849,9 +853,9 @@ module DEBUGGER__
         case @sig_op
         when '.'
           begin
-            override @klass.singleton_class
+            override M_SINGLETON_CLASS.bind_call(@klass)
           rescue TypeError
-            override @klass.class
+            override M_CLASS.bind_call(@klass)
           end
         when '#'
           override @klass
