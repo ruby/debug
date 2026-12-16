@@ -54,6 +54,30 @@ module DEBUGGER__
       end
     end
 
+    def test_log_and_condition_with_an_error_whose_message_raises
+      program = <<~RUBY
+         1| class BrokenMessage < StandardError
+         2|   def message; raise 'broken message'; end
+         3|   def to_s; raise 'broken to_s'; end
+         4| end
+         5|
+         6| x = 1
+         7| x += 1
+         8| x += 1
+         9| x
+      RUBY
+      debug_code(program) do
+        type 'break 7 log: x={raise BrokenMessage} {x}'
+        type 'break 8 if: raise(BrokenMessage)'
+        type 'break 9'
+        type 'c'
+        assert_line_text(/x=#<BrokenMessage: \(#message raised RuntimeError\)> 1\r?\n/)
+        assert_debuggee_line_text(/err: \(#to_s raised RuntimeError\) \(BrokenMessage\)/)
+        assert_line_num 9
+        type 'c'
+      end
+    end
+
     def test_log_that_cannot_be_set
       debug_code(program) do
         type 'break 2 log:'

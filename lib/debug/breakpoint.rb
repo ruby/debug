@@ -64,7 +64,7 @@ module DEBUGGER__
           b.eval(expr).to_s
         rescue Exception => e
           # One line: on Ruby 3.1, error_highlight adds the code to the message.
-          "#<#{e.class}: #{e.message.to_s.lines.first&.chomp}>"
+          "#<#{M_CLASS.bind_call(e)}: #{Breakpoint.error_message(e).lines.first&.chomp}>"
         end
       }
       SESSION.logpoint_output self, text
@@ -72,12 +72,19 @@ module DEBUGGER__
       # in a signal handler, which cannot take the lock that sending takes
     end
 
+    # The program's exception may break its own #message or #to_s.
+    def self.error_message e, meth = :message
+      e.__send__(meth).to_s
+    rescue Exception => e2
+      "(##{meth} raised #{M_CLASS.bind_call(e2)})"
+    end
+
     def safe_eval b, expr
       b.eval(expr)
     rescue Exception => e
       puts "[EVAL ERROR]"
       puts "  expr: #{expr.inspect}"
-      puts "  err: #{e} (#{e.class})"
+      puts "  err: #{Breakpoint.error_message(e, :to_s)} (#{M_CLASS.bind_call(e)})"
       puts "Error caused by #{self}."
       nil
     end
