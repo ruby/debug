@@ -334,6 +334,47 @@ module DEBUGGER__
       assert_not_match(/^at_the_end$/, out)
     end
 
+    def run_rdbg_to_end options, env: {}, success: false
+      IO.popen({'RUBY_DEBUG_TEST_UI' => nil}.merge(env), "#{RDBG_EXECUTABLE} #{options}", err: [:child, :out]) do |io|
+        out = Timeout.timeout(TIMEOUT_SEC) { io.read }
+        io.close
+        assert_equal success, $?.success?, out
+        out
+      rescue Timeout::Error
+        Process.kill(:KILL, io.pid)
+        flunk "rdbg #{options} did not end"
+      end
+    end
+
+    def run_rdbg_to_fail options, env: {}
+      run_rdbg_to_end options, env: env
+    end
+
+    # Options the mode does not use are an error, not silently ignored.
+    def test_batch_with_open_is_an_error
+      out = run_rdbg_to_fail("-O --batch -- -e 'p 1'")
+      assert_match(/-O \(--open\) does not use --batch/, out)
+    end
+
+    def test_break_with_attach_is_an_error
+      out = run_rdbg_to_fail("-A --break foo.rb:1 --catch RuntimeError --batch")
+      assert_match(/-A \(--attach\) does not use --break, --catch, --batch/, out)
+    end
+
+    # The environment is no option given to this rdbg: -O and -A ignore RUBY_DEBUG_BATCH.
+    def test_open_ignores_batch_in_the_environment
+      %w[1 0].each do |value|
+        out = run_rdbg_to_end("-O -n -- -e 'p ENV[%(RUBY_DEBUG_BATCH)]'", env: {'RUBY_DEBUG_BATCH' => value}, success: true)
+        assert_not_match(/does not use/, out)
+        assert_match(/^nil$/, out, "RUBY_DEBUG_BATCH=#{value}")
+      end
+    end
+
+    def test_attach_ignores_batch_in_the_environment
+      out = run_rdbg_to_fail("-A no_such_debuggee_session", env: {'RUBY_DEBUG_BATCH' => '1'})
+      assert_not_match(/does not use/, out)
+    end
+
     # IRB would read stdin itself.
     def test_batch_ignores_irb_console
       out = run_batch(<<~RUBY, "--batch --catch RuntimeError -e 'p x'", env: {'RUBY_DEBUG_IRB_CONSOLE' => 'true'})
