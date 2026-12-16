@@ -116,6 +116,14 @@ module DEBUGGER__
           req_terminate_debuggee
         end
       end
+
+      @extra_source = "# coding: bogus-enc\nx = 1\n"
+      with_extra_tempfile do |broken|
+        run_protocol_scenario program(broken.path).sub(/^2\|.*$/, '2| nil'), cdp: false do
+          assert_equal [], locations(broken.path, 1, 2)
+          req_terminate_debuggee
+        end
+      end
     end
 
     # Compiled from a string, the file must still be read as ruby reads it: UTF-8 unless a magic comment says otherwise.
