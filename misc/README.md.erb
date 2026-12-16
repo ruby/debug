@@ -536,7 +536,7 @@ Lines from the debugger start with `DEBUGGER`, so they can be told apart from th
 
 * `--break` takes what the [`break` command](#debug-command-on-the-debug-console) takes: `FILE:LINE`, `Class#method` or `Class.method`, followed by `if: <expr>`, `pre: <commands>`, `do: <commands>` or `log: <message>`. Separate several commands with ` ;; `. `--catch` takes what the `catch` command takes.
 * `--break` and `--catch` can be given more than once.
-* A relative `FILE` is looked up from the current directory, then from `$LOAD_PATH`. Line breakpoints need the file: a bare line number is an error.
+* A relative `FILE` is looked up from the current directory, then from `$LOAD_PATH`. Line breakpoints need the file: a bare line number is an error. A breakpoint that cannot be set (an error, or a file that does not exist) ends `rdbg` with status 1 before the program runs.
 * `(pending)` after a breakpoint means its file or method is not loaded yet. The breakpoint takes effect when it is loaded.
 * A breakpoint on the `end` line of a method stops when the method returns, after its last line has run.
 * Exit status: when the debugger quits the program at a stop, the program exits as with `exit`, so the status is what its at-exit handlers make of it: 0 for a plain script, but 1 for a minitest test file, for example. When the program runs to its end, it is the program's own exit status (1 for an uncaught exception, for example).

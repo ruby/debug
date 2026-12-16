@@ -121,6 +121,7 @@ module DEBUGGER__
       @tc = nil
       @tc_id = 0
       @preset_command = nil
+      @command_failed = false
       @outer_preset_commands = [] # [[subsession depth, PresetCommands]] of stops a nested stop interrupted
       @postmortem_hook = nil
       @postmortem = false
@@ -582,6 +583,13 @@ module DEBUGGER__
         else
           line = @preset_command.commands.shift
           @ui.puts "(rdbg:#{@preset_command.source}) #{line}"
+          # A run must not go on without a --break or --catch it was given: --break skips the first stop.
+          if @preset_command.source == 'breakpoints'
+            @command_failed = false
+            result = process_command line
+            @preset_command.commands = ['quit! 1'] if @command_failed
+            return result
+          end
         end
       else
         @ui.puts "INTERNAL_INFO: #{JSON.generate(@internal_info)}" if ENV['RUBY_DEBUG_TEST_UI'] == 'terminal'
@@ -1323,6 +1331,7 @@ module DEBUGGER__
     rescue SystemExit
       raise
     rescue PostmortemError, CommandError => e
+      @command_failed = true
       @ui.puts e.message
       return :retry
     rescue Exception => e
@@ -1639,6 +1648,7 @@ module DEBUGGER__
         raise CommandError, "log: needs a line or a method" if log
         add_check_breakpoint cond, path, cmd
       else
+        @command_failed = true
         @ui.puts "Unknown breakpoint format: #{arg}"
         @ui.puts
         show_help 'b'
@@ -1680,6 +1690,7 @@ module DEBUGGER__
         add_bp LineBreakpoint.new(file, line, **kw)
       end
     rescue Errno::ENOENT => e
+      @command_failed = true
       @ui.puts e.message
     end
 
