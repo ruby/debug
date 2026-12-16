@@ -1,6 +1,14 @@
 require_relative '../support/console_test_case'
 
 module DEBUGGER__
+  module BusyWorkerHelper
+    # At a stop, a busy thread comes under control at its next line event, once it gets the GVL.
+    # The stop leaves the debuggee's other threads blocked, so the worker runs while the test waits.
+    def wait_for_the_busy_worker
+      @scenario.push(Proc.new { sleep 0.5 })
+    end
+  end
+
   class ThreadControlTest < ConsoleTestCase
     def program
       <<~RUBY
@@ -52,6 +60,8 @@ module DEBUGGER__
   end
 
   class ThreadSwitchTest < ConsoleTestCase
+    include BusyWorkerHelper
+
     def program
       <<~RUBY
        1| worker = Thread.new do
@@ -69,6 +79,7 @@ module DEBUGGER__
       debug_code(program) do
         type 'c'
         assert_line_num 6
+        wait_for_the_busy_worker
         type 'thread 1'
         assert_line_text(/--> #1 /)
         type 'thread'
@@ -82,6 +93,8 @@ module DEBUGGER__
   end
 
   class ThreadSwitchEvaluationTest < ConsoleTestCase
+    include BusyWorkerHelper
+
     def program
       <<~RUBY
        1| $n = 0
@@ -102,6 +115,7 @@ module DEBUGGER__
       debug_code(program) do
         type 'c'
         assert_line_num 6
+        wait_for_the_busy_worker
         type 'thread 1'
         assert_line_text(/--> #1 /)
         type 'p $n.class'
@@ -117,6 +131,8 @@ module DEBUGGER__
   end
 
   class ThreadSwitchNestedStopTest < ConsoleTestCase
+    include BusyWorkerHelper
+
     def program
       <<~RUBY
        1| def ping
@@ -140,6 +156,7 @@ module DEBUGGER__
       debug_code(program) do
         type 'c'
         assert_line_num 9
+        wait_for_the_busy_worker
         type 'b 2'
         type 'thread 1'
         assert_line_text(/--> #1 /)
