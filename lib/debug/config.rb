@@ -429,7 +429,12 @@ module DEBUGGER__
         o.separator "  '#{rdbg} --batch --break \"target.rb:2 do: bt 2\" target.rb'"
         o.separator "      runs target.rb to its end, running `bt 2` each time line 2 runs."
         o.separator ''
-        o.separator '  Without rdbg (e.g. under `bundle exec` or `rake`), give the same options in RUBY_DEBUG_OPT:'
+        o.separator '  To debug tests, run a test file with rdbg (`rake test` runs them in a child process,'
+        o.separator '  which `rdbg -c` does not reach):'
+        o.separator ''
+        o.separator "  '#{rdbg} --batch --break \"lib/foo.rb:10 log: x={x}\" -- -Ilib -Itest test/foo_test.rb'"
+        o.separator ''
+        o.separator '  Without rdbg, give the same options in RUBY_DEBUG_OPT to a program that loads debug:'
         o.separator ''
         o.separator %q(  RUBY_DEBUG_OPT="--batch --break 'target.rb:2 pre: info locals'" ruby -rdebug target.rb)
 

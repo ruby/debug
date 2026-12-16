@@ -541,10 +541,16 @@ Lines from the debugger start with `DEBUGGER`, so they can be told apart from th
 * A breakpoint on the `end` line of a method stops when the method returns, after its last line has run.
 * Exit status: when the debugger quits the program at a stop, it is 0. When the program runs to its end, it is the program's own exit status (1 for an uncaught exception, for example).
 * Where the debugger would wait for a command, `--batch` takes the next `-e` command instead, and quits the program when none is left. Questions (such as `Really quit?`) take their default answers.
-* Without `rdbg` (for example under `bundle exec` or `rake`), give the same options in `RUBY_DEBUG_OPT`, and load `debug` with `ruby -rdebug`, `RUBYOPT=-rdebug` or `require "debug"`:
+* Without `rdbg`, give the same options in `RUBY_DEBUG_OPT` to a program that loads `debug` (with `ruby -rdebug`, or `require "debug"` in the program or its test helper):
   ```shell
   RUBY_DEBUG_OPT="--batch --break 'target.rb:2 log: x={x}'" ruby -rdebug target.rb
   ```
+  `require "debug/prelude"` (as in the Gemfile of a Rails app) does not start the debugger until `debugger` is called, so it does not use these options.
+* `rake test` runs the tests in a child process. `rdbg -c -- rake test` debugs only the `rake` process, so the breakpoints stay `(pending)` and nothing is printed. Run a test file with `rdbg` instead:
+  ```shell
+  bundle exec rdbg --batch --break 'lib/foo.rb:10 log: x={x}' -- -Ilib -Itest test/foo_test.rb
+  ```
+  If the tests load `debug` themselves, `RUBY_DEBUG_OPT` with `bundle exec rake test` also works.
 
 ## Configuration
 
@@ -1077,7 +1083,12 @@ Batch mode:
   'rdbg --batch --break "target.rb:2 do: bt 2" target.rb'
       runs target.rb to its end, running `bt 2` each time line 2 runs.
 
-  Without rdbg (e.g. under `bundle exec` or `rake`), give the same options in RUBY_DEBUG_OPT:
+  To debug tests, run a test file with rdbg (`rake test` runs them in a child process,
+  which `rdbg -c` does not reach):
+
+  'rdbg --batch --break "lib/foo.rb:10 log: x={x}" -- -Ilib -Itest test/foo_test.rb'
+
+  Without rdbg, give the same options in RUBY_DEBUG_OPT to a program that loads debug:
 
   RUBY_DEBUG_OPT="--batch --break 'target.rb:2 pre: info locals'" ruby -rdebug target.rb
 
