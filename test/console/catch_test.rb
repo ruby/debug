@@ -86,6 +86,66 @@ module DEBUGGER__
     end
   end
 
+  class OverlappingCatchTest < ConsoleTestCase
+    def program
+      <<~RUBY
+         1| $flag = false
+         2| begin
+         3|   raise ArgumentError
+         4| rescue ArgumentError
+         5|   $done = true
+         6| end
+         7| $done
+      RUBY
+    end
+
+    # As in v1.11.2: the newer one's command runs before the older one's condition is checked.
+    def test_a_command_runs_before_the_next_condition_is_checked
+      debug_code(program) do
+        type 'catch ArgumentError if: $flag do: p :specific_caught'
+        type 'catch StandardError do: $flag = true'
+        type 'b 7'
+        type 'c'
+        assert_line_num 7
+        assert_line_text(/=> :specific_caught/)
+        type 'c'
+      end
+    end
+
+    # As in v1.11.2: the older one's condition is checked after the newer one's stop.
+    def test_a_condition_is_checked_after_the_stop_before_it
+      debug_code(program) do
+        type 'catch ArgumentError if: $flag do: p :older_caught'
+        type 'catch StandardError'
+        type 'b 7'
+        type 'c'
+        assert_line_num 3
+        assert_line_text(/Catch\s+"StandardError"/)
+        type '$flag = true'
+        type 'c'
+        assert_line_num 7
+        assert_line_text(/=> :older_caught/)
+        type 'c'
+      end
+    end
+
+    # As in v1.11.2: the older one's command runs after continuing from the newer one's stop.
+    def test_a_command_runs_after_the_stop_before_it
+      debug_code(program) do
+        type 'catch ArgumentError do: p :older_caught'
+        type 'catch StandardError'
+        type 'b 7'
+        type 'c'
+        assert_line_num 3
+        assert_no_line_text(/older_caught/)
+        type 'c'
+        assert_line_num 7
+        assert_line_text(/=> :older_caught/)
+        type 'c'
+      end
+    end
+  end
+
   class ReraisedExceptionCatchTest < ConsoleTestCase
     def program
       <<~RUBY

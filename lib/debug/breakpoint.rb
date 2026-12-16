@@ -591,19 +591,45 @@ module DEBUGGER__
         exc = tp.raised_exception
         next if SystemExit === exc
 
-        # All catch breakpoints see the same raise; the first serves one stop for all.
+        # All catch breakpoints see the same raise; the first serves them all.
         peers = CatchBreakpoint.enabled
         next unless peers.first.equal?(self)
 
-        hits = peers.select { |bp| bp.hit?(tp, exc) }
-        next if hits.empty?
+        # Newest first, each stopping in turn, as v1.11.2's own TracePoints ran: a stop or command
+        # can change what the next condition sees. Plain ones see nothing of it, so they share a stop.
+        # A while loop: a block method would show as a frame at the stop.
+        plain = []
+        i = peers.size
+        while (i -= 1) >= 0
+          bp = peers[i]
+          next unless CatchBreakpoint.enabled.include?(bp) # a stop before may have deleted it
 
-        primary = hits.find { |bp| bp.owner.nil? } || hits.first
-        ThreadClient.current.on_breakpoint(tp, primary, breakpoints: hits)
+          if bp.plain?
+            plain << bp if bp.hit?(tp, exc)
+            next
+          end
+
+          unless plain.empty?
+            CatchBreakpoint.stop_at(tp, plain)
+            plain = []
+            next unless CatchBreakpoint.enabled.include?(bp)
+          end
+          CatchBreakpoint.stop_at(tp, [bp]) if bp.hit?(tp, exc)
+        end
+        CatchBreakpoint.stop_at(tp, plain) unless plain.empty?
       }
     end
 
+    def self.stop_at tp, hits
+      primary = hits.find { |bp| bp.owner.nil? } || hits.first
+      ThreadClient.current.on_breakpoint(tp, primary, breakpoints: hits)
+    end
+
     attr_reader :command
+
+    def plain?
+      !@cond && !@command
+    end
 
     def hit? tp, exc
       return false if skip_path?(tp.path)
