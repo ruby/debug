@@ -511,7 +511,8 @@ module DEBUGGER__
 
       if loaded.empty?
         # Compiling fires no script_compiled, so the debugger does not take it as loaded.
-        iseqs = [RubyVM::InstructionSequence.compile_file(path)]
+        # Another file name keeps a breakpoint from activating on these iseqs, which never run.
+        iseqs = [RubyVM::InstructionSequence.compile(File.binread(path), "(breakpointLocations) #{path}")]
         iseqs.each { |iseq| iseq.each_child { |child| iseqs << child } }
       else
         iseqs = loaded
