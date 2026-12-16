@@ -136,6 +136,35 @@ module DEBUGGER__
       end
     end
 
+    def test_function_breakpoints_on_classes_overriding_method_lookup
+      program = <<~RUBY
+         1| class E
+         2|   def self.method(*); raise 'user method'; end
+         3|   def self.instance_method(*); raise 'user instance_method'; end
+         4|   def self.s; :es; end
+         5|   def m; :em; end
+         6| end
+         7| class F
+         8|   def self.singleton_class; raise 'user singleton_class'; end
+         9|   def self.s; :fs; end
+        10| end
+        11| x = 0
+        12| [E.s, E.new.m, F.s]
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        req_add_breakpoint 11
+        req_continue
+
+        bps = set_function_breakpoints({name: 'E.s'}, {name: 'E#m'}, {name: 'F.s'})
+        [4, 5, 9].zip(bps).each do |line, bp|
+          assert_equal [true, line], [bp.fetch(:verified), bp[:line]], bp.inspect
+          assert_stop req_continue, line: line, ids: [bp.fetch(:id)]
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
     def test_console_and_dap_breakpoints_on_one_method_stop_once
       run_protocol_scenario PROGRAM, cdp: false do
         req_add_breakpoint 10
