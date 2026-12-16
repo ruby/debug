@@ -223,6 +223,15 @@ module DEBUGGER__
         end
       end
 
+      # --break skips the stop at the beginning, so -e runs at the start, not at the first hit.
+      def test_break_option_runs_e_commands_at_the_beginning
+        run_rdbg(program, options: "--break 'Object#add do: p i' --catch RuntimeError -e 'p :e'") do
+          assert_line_text(/\(rdbg:commands\) p :e\s+=> :e\s+.*\(rdbg:break\) p i\s+=> 0\s+.*\(rdbg:break\) p i\s+=> 1\s+.*\(rdbg:break\) p i\s+=> 2/m)
+          assert_line_text(/Stop by #1  BP - Catch  "RuntimeError"/)
+          type 'kill!'
+        end
+      end
+
       def test_break_option_needs_a_file_for_a_line
         run_rdbg(program, options: "--nonstop --break '3' --catch RuntimeError") do
           assert_line_text(/break 3: give the file too, as FILE:3/)

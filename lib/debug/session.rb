@@ -2538,7 +2538,12 @@ module DEBUGGER__
     # In batch mode the console gives them where it would read input.
     if CONFIG[:commands] && !CONFIG[:batch]
       cmds = CONFIG[:commands].split(';;')
-      ::DEBUGGER__::SESSION.add_preset_commands "commands", cmds, kick: false, continue: false
+      if CONFIG[:breakpoints]
+        # There is no stop at the beginning to run them at: run them now, then go on to the breakpoints.
+        ::DEBUGGER__::SESSION.add_preset_commands "commands", cmds
+      else
+        ::DEBUGGER__::SESSION.add_preset_commands "commands", cmds, kick: false, continue: false
+      end
     end
   end
 
