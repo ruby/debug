@@ -8,7 +8,8 @@ module DEBUGGER__
     def initialize
       @console = Console.new
       # Escape codes are noise in a file or a pipe.
-      CONFIG.set_config(no_color: true) unless $stdout.tty?
+      # An adapter without tty? is no terminal either, and colorizing would call it.
+      CONFIG.set_config(no_color: true) unless $stdout.respond_to?(:tty?) && $stdout.tty?
     end
 
     def remote?
@@ -83,7 +84,7 @@ module DEBUGGER__
         $stdout.puts
       end
       # Redirected to a file, logpoints must show while the program runs.
-      $stdout.flush
+      $stdout.flush if $stdout.respond_to?(:flush)
     end
 
     def readline prompt = '(rdbg)'

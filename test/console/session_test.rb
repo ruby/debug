@@ -70,4 +70,27 @@ module DEBUGGER__
       end
     end
   end
+
+  # An object with only write and puts as $stdout, as some loggers and test runners set.
+  class StdoutAdapterTest < ConsoleTestCase
+    def test_require_and_output_with_an_adapter_as_stdout
+      omit 'forwardable of Ruby < 3.2 calls $stdout.flush while Reline loads' if RUBY_VERSION < '3.2'
+
+      program = <<~RUBY
+        adapter = Object.new
+        def adapter.write(*args); STDOUT.write(*args); end
+        def adapter.puts(*args); STDOUT.puts(*args); end
+        $stdout = adapter
+        require 'debug'
+        debugger do: 'p :in_debugger'
+        puts :after_debugger
+      RUBY
+      lib = File.expand_path('../../lib', __dir__)
+      out = IO.popen({'RUBY_DEBUG_TEST_UI' => nil}, [RUBY, "-I#{lib}", '-e', program], err: [:child, :out]) do |io|
+        Timeout.timeout(TIMEOUT_SEC) { io.read }
+      end
+      assert_true $?.success?, out
+      assert_match(/=> :in_debugger\nafter_debugger\n/, out)
+    end
+  end
 end
