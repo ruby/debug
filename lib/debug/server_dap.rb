@@ -1195,9 +1195,13 @@ module DEBUGGER__
         @ui.respond req, result
       when :variable
         tid = result.delete :tid
-        parent_id = req.dig('arguments', 'variablesReference')
-        dap_references.register_variables(result[:variables], tid, parent_id: parent_id)
-        @ui.respond req, result
+        if message = result.delete(:message)
+          @ui.respond req, success: false, message: message
+        else
+          parent_id = req.dig('arguments', 'variablesReference')
+          dap_references.register_variables(result[:variables], tid, parent_id: parent_id)
+          @ui.respond req, result
+        end
       when :evaluate
         stop_all_threads
         message = result.delete :message
@@ -1252,6 +1256,19 @@ module DEBUGGER__
     end
 
     MODULE_TO_S = Module.instance_method(:to_s)
+
+    # Subclasses can override these; the Variables view must not call user code.
+    HASH_EACH_PAIR = Hash.instance_method(:each_pair)
+    HASH_SIZE = Hash.instance_method(:size)
+    STRUCT_EACH_PAIR = Struct.instance_method(:each_pair)
+    STRUCT_SIZE = Struct.instance_method(:size)
+    STRING_LENGTH = String.instance_method(:length)
+    STRING_ENCODING = String.instance_method(:encoding)
+    MODULE_ANCESTORS = Module.instance_method(:ancestors)
+    RANGE_BEGIN = Range.instance_method(:begin)
+    RANGE_END = Range.instance_method(:end)
+    ARRAY_SIZE = Array.instance_method(:size)
+    ARRAY_AT = Array.instance_method(:at)
 
     # The class's own name and to_s can be overridden to return anything.
     private def dap_exception_class_name exc
@@ -1382,14 +1399,20 @@ module DEBUGGER__
       when :variable
         obj = args.shift
         arguments = req.fetch('arguments')
-        if Array === obj
-          vars = array_variables(obj, arguments)
-        else
-          vars = UI_DAP.map_named_page(enum_for(:each_named_child, obj), arguments) do |name, value|
-            variable(name, value)
+        begin
+          if Array === obj
+            vars = array_variables(obj, arguments)
+          else
+            vars = UI_DAP.map_named_page(enum_for(:each_named_child, obj), arguments) do |name, value|
+              variable(name, value)
+            end
           end
+        rescue Exception => e
+          message = "#{dap_exception_class_name(e)}: #{e.message}" rescue 'Error'
+          event! :protocol_result, :variable, req, message: message, tid: self.id
+        else
+          event! :protocol_result, :variable, req, variables: vars, tid: self.id
         end
-        event! :protocol_result, :variable, req, variables: vars, tid: self.id
 
       when :evaluate
         fid, expr, context = args
@@ -1525,18 +1548,18 @@ module DEBUGGER__
 
       case obj
       when Hash
-        obj.each_pair { |key, value| yield value_inspect(key), value }
+        HASH_EACH_PAIR.bind_call(obj) { |key, value| yield value_inspect(key), value }
       when Struct
-        obj.each_pair { |name, value| yield name, value }
+        STRUCT_EACH_PAIR.bind_call(obj) { |name, value| yield name, value }
       when String
-        yield '#length', obj.length
-        yield '#encoding', obj.encoding
+        yield '#length', STRING_LENGTH.bind_call(obj)
+        yield '#encoding', STRING_ENCODING.bind_call(obj)
         yield '#dump', NaiveString.new(obj) if value_inspect(obj).end_with?('...')
       when Class, Module
-        yield '%ancestors', obj.ancestors[1..]
+        yield '%ancestors', MODULE_ANCESTORS.bind_call(obj)[1..]
       when Range
-        yield '#begin', obj.begin
-        yield '#end', obj.end
+        yield '#begin', RANGE_BEGIN.bind_call(obj)
+        yield '#end', RANGE_END.bind_call(obj)
       end
 
       M_INSTANCE_VARIABLES.bind_call(obj).sort.each do |name|
@@ -1549,7 +1572,7 @@ module DEBUGGER__
       names = filter == 'indexed' ? [] : ['#class', *M_INSTANCE_VARIABLES.bind_call(array).sort]
       start = arguments.fetch('start', 0)
       count = arguments.fetch('count', 0)
-      finish = names.size + (filter == 'named' ? 0 : array.size)
+      finish = names.size + (filter == 'named' ? 0 : ARRAY_SIZE.bind_call(array))
       finish = [finish, start + count].min if count > 0
 
       (start...finish).map do |index|
@@ -1558,7 +1581,7 @@ module DEBUGGER__
           variable(name, value)
         else
           offset = index - names.size
-          variable(offset.to_s, array[offset])
+          variable(offset.to_s, ARRAY_AT.bind_call(array, offset))
         end
       end
     end
@@ -1580,10 +1603,10 @@ module DEBUGGER__
         indexedVariables = namedVariables = 0
       else
         str = value_inspect(obj)
-        indexedVariables = Array === obj ? obj.size : 0
+        indexedVariables = Array === obj ? ARRAY_SIZE.bind_call(obj) : 0
         type_specific_children = case obj
-                                 when Hash then obj.size
-                                 when Struct then obj.members.size
+                                 when Hash then HASH_SIZE.bind_call(obj)
+                                 when Struct then STRUCT_SIZE.bind_call(obj)
                                  when String then str.end_with?('...') ? 3 : 2
                                  when Class, Module then 1
                                  when Range then 2
