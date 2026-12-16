@@ -120,6 +120,7 @@ module DEBUGGER__
       @tc = nil
       @tc_id = 0
       @preset_command = nil
+      @outer_preset_commands = [] # [[subsession depth, PresetCommands]] of stops a nested stop interrupted
       @postmortem_hook = nil
       @postmortem = false
       @intercept_trap_sigint = false
@@ -127,6 +128,7 @@ module DEBUGGER__
       @process_group = ProcessGroup.new
       @subsession_stack = []
       @deferred_suspends = []
+      @deferred_results = []
       @evaluations = [] # running Evaluation, innermost last
       @evaluation_id = 0
       @nested_stop_left = false
@@ -283,6 +285,9 @@ module DEBUGGER__
     end
 
     def pop_event
+      if (i = @deferred_results.index { |evt| evt[0] == @subsession_stack.last })
+        return @deferred_results.delete_at(i)
+      end
       (!in_subsession? && @deferred_suspends.shift) || @q_evt.pop
     end
 
@@ -357,6 +362,10 @@ module DEBUGGER__
         end
 
         tc.stop_handled
+      elsif ev == :result && @subsession_stack.include?(tc) && @subsession_stack.last != tc && @tc != tc
+        # An enclosing stop's evaluation ended during a stop nested in it: serve it when that stop ends.
+        @deferred_results << evt
+        return
       end
 
       # variable `@internal_info` is only used for test
@@ -424,7 +433,18 @@ module DEBUGGER__
         when :breakpoint
           bp, i = bp_index ev_args[1]
           clean_bps unless bp
-          ev_args[2]&.each { |hit| hit.delete if hit.deleted? } # see LineBreakpoint#delete_on_hit
+          hits = ev_args[2] || []
+          hits.each { |hit| hit.delete if hit.deleted? } # see LineBreakpoint#delete_on_hit
+          # The commands of this stop, not of another thread's stop that is still waiting.
+          if hits.any?(&:command)
+            if @subsession_stack.size > 1
+              # A stop nested in an evaluation of the enclosing stop's commands; those go on after it.
+              @outer_preset_commands << [@subsession_stack.size, @preset_command]
+              @preset_command = nil
+            end
+            auto_continue = hits.all? { |hit| hit.command && hit.command[2] }
+            hits.each { |hit| hit.prepare_suspend(auto_continue: auto_continue) }
+          end
           @ui.event :suspend_bp, i, bp, @tc.id, ev_args[2]
         when :trap
           @ui.event :suspend_trap, sig = ev_args[1], @tc.id
@@ -1880,6 +1900,9 @@ module DEBUGGER__
 
     private def leave_subsession type
       raise '[BUG] leave_subsession: not entered' if @subsession_stack.empty?
+      if @outer_preset_commands.last&.first == @subsession_stack.size
+        @preset_command = @outer_preset_commands.pop.last
+      end
       served_tc = @subsession_stack.pop
 
       if @subsession_stack.empty?

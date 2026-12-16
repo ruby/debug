@@ -6,7 +6,7 @@ module DEBUGGER__
   class Breakpoint
     include SkipPathHelper
 
-    attr_reader :key, :skip_src, :owner, :hit_condition
+    attr_reader :key, :skip_src, :owner, :hit_condition, :command
 
     def initialize cond, command, path, do_enable: true, owner: nil, hit_condition: nil
       @deleted = false
@@ -119,10 +119,10 @@ module DEBUGGER__
     end
 
     def suspend
-      prepare_suspend
-      ThreadClient.current.on_breakpoint @tp, self
+      ThreadClient.current.on_breakpoint @tp, self, breakpoints: [self]
     end
 
+    # Called by the session when it serves the stop, which may come after another thread's.
     def prepare_suspend(auto_continue: true)
       if @command
         provider, pre_cmds, do_cmds = @command
@@ -211,8 +211,6 @@ module DEBUGGER__
           next if hits.empty?
 
           hits.each { |bp| bp.delete_on_hit if bp.oneshot? }
-          auto_continue = hits.all? { |bp| bp.command && bp.command[2] }
-          hits.each { |bp| bp.prepare_suspend(auto_continue: auto_continue) }
           primary = hits.find { |bp| !bp.deleted? && bp.owner.nil? } || hits.first
           ThreadClient.current.on_breakpoint(tp, primary, breakpoints: hits)
         end
@@ -585,8 +583,6 @@ module DEBUGGER__
         hits = peers.select { |bp| bp.hit?(tp, exc) }
         next if hits.empty?
 
-        auto_continue = hits.all? { |bp| bp.command && bp.command[2] }
-        hits.each { |bp| bp.prepare_suspend(auto_continue: auto_continue) }
         primary = hits.find { |bp| bp.owner.nil? } || hits.first
         ThreadClient.current.on_breakpoint(tp, primary, breakpoints: hits)
       }
@@ -749,8 +745,6 @@ module DEBUGGER__
         logs.each { |bp| bp.log(tp) } unless logs.empty? || ThreadClient.current.management?
         next if hits.empty?
 
-        auto_continue = hits.all? { |bp| bp.command && bp.command[2] }
-        hits.each { |bp| bp.prepare_suspend(auto_continue: auto_continue) }
         primary = hits.find { |bp| bp.owner.nil? } || hits.first
         ThreadClient.current.on_breakpoint(tp, primary, breakpoints: hits)
       }

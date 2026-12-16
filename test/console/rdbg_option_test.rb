@@ -307,6 +307,23 @@ module DEBUGGER__
       assert_not_match(/^after_plain$/, out)
     end
 
+    # Each stop runs its own do: commands, also one that waits for another thread's stop.
+    def test_batch_runs_do_commands_at_each_thread_stop
+      out = run_batch(<<~RUBY, "--batch -e 'b 2 do: p [:hit, i] ;; c'")
+        def work(i)
+          i
+        end
+        workers = 2.times.map { |i| Thread.new { 3.times { work(i) } } }
+        workers.each(&:join)
+        puts :all_done
+      RUBY
+      # A stop may come while another one evaluates its command, so the lines can interleave.
+      assert_equal 6, out.scan(/^Stop by #0 /).size, out
+      assert_equal 6, out.scan(/^\(rdbg:break\) p \[:hit, i\]$/).size, out
+      assert_equal %w[0 0 0 1 1 1], out.scan(/^=> \[:hit, (\d)\]$/).flatten.sort, out
+      assert_match(/^all_done$/, out)
+    end
+
     def test_batch_without_a_stop_runs_to_the_end
       out = run_batch(<<~RUBY, "--batch -n")
         puts :at_the_end
