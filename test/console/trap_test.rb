@@ -42,6 +42,50 @@ module DEBUGGER__
       end
     end
 
+    # The debuggee thread stops in the SIGINT handler of the debugger; an evaluation there must not take a lock.
+    def test_evaluation_at_a_sigint_stop
+      debug_code %q{
+        1| x = 42
+        2| Process.kill(:INT, Process.pid)
+        3| sleep 0.1
+        4| puts "after #{x}"
+        5| _ = 1
+      }, remote: false do
+        type 'b 5'
+        type 'c'
+        assert_line_text(/Stop by SIGINT/)
+        # Not `p`: pp may require a library on its first use, which a trap handler cannot.
+        type 'puts x + 1'
+        assert_line_text(/\b43\b/)
+        assert_no_line_text(/DEBUGGER Exception/)
+        type 'c'
+        assert_line_num 5
+        assert_line_text(/after 42/)
+        type 'c'
+      end
+    end
+
+    def test_evaluation_in_a_trap_handler
+      debug_code %q{
+        1| trap(:USR1){
+        2|   binding.b(do: 'puts 40 + 2')
+        3|   _ = 1
+        4| }
+        5| Process.kill(:USR1, Process.pid)
+        6| sleep 0.1
+        7| binding.b(do: 'p :main_do')
+        8| _ = 2
+      }, remote: false do
+        type 'b 8'
+        type 'c'
+        assert_line_num 8
+        assert_line_text(/\b42\b/)
+        assert_line_text(/=> :main_do/)
+        assert_no_line_text(/DEBUGGER Exception/)
+        type 'c'
+      end
+    end
+
     def test_trap_with
       debug_code %q{
         1| trap(:INT){} # Symbol
