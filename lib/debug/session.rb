@@ -1543,7 +1543,9 @@ module DEBUGGER__
 
       case expr[:sig]
       when /\A(\d+)\z/
-        add_line_breakpoint @tc.location.path, $1.to_i, cond: cond, command: cmd, log_message: log
+        # No frame yet when set at start (--break, -x).
+        raise CommandError, "break #{$1}: give the file too, as FILE:#{$1}" unless (loc = @tc.location)
+        add_line_breakpoint loc.path, $1.to_i, cond: cond, command: cmd, log_message: log
       when /\A(.+)[:\s+](\d+)\z/
         add_line_breakpoint $1, $2.to_i, cond: cond, command: cmd, log_message: log
       when /\A(.+)([\.\#])(.+)\z/
@@ -2493,6 +2495,12 @@ module DEBUGGER__
         warn "Not found: #{path}"
       end
     }
+
+    # breakpoints given by --break and --catch
+    if CONFIG[:breakpoints]
+      cmds = CONFIG[:breakpoints].map{|cmd, arg| "#{cmd} #{arg}"}
+      ::DEBUGGER__::SESSION.add_preset_commands "breakpoints", cmds
+    end
 
     # given debug commands
     if CONFIG[:commands]

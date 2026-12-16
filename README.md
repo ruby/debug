@@ -939,6 +939,12 @@ Debug console mode:
     -n, --nonstop                    Do not stop at the beginning of the script.
     -e DEBUG_COMMAND                 Execute debug command at the beginning of the script.
     -x, --init-script=FILE           Execute debug command in the FILE.
+        --break=BREAKPOINT           Set a breakpoint at start, with no stop needed (add -n to run without stopping).
+                                     BREAKPOINT is what `break` takes (e.g. "foo.rb:10 log: x={x}").
+                                     Can be given more than once, also without rdbg:
+                                       RUBY_DEBUG_OPT="-n --break 'foo.rb:10 log: x={x}'" ruby -rdebug/start foo.rb
+        --catch=EXCEPTION            Stop when EXCEPTION is raised, set at start like --break.
+                                     EXCEPTION is what `catch` takes (e.g. "RuntimeError do: bt 5").
         --no-rc                      Ignore ~/.rdbgrc
         --no-color                   Disable colorize
         --no-sigint-hook             Disable to trap SIGINT

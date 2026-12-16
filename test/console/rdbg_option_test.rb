@@ -186,6 +186,43 @@ module DEBUGGER__
       end
     end
 
+    class BreakOptionTest < ConsoleTestCase
+      def program
+        <<~RUBY
+        1| def add(sum, i); sum + i; end
+        2| sum = 0
+        3| 3.times { |i| sum = add(sum, i) }
+        4| raise "sum=\#{sum}"
+        RUBY
+      end
+
+      def test_break_option_sets_breakpoints_without_stopping_at_start
+        run_rdbg(program, options: "--nonstop --break 'Object#add log: i={i}' --catch RuntimeError") do
+          assert_line_text(/i=0\s+i=1\s+i=2/)
+          assert_line_text(/Stop by #1  BP - Catch  "RuntimeError"/)
+          type 'kill!'
+        end
+      end
+
+      def test_break_option_in_ruby_debug_opt_and_on_the_command_line
+        ENV['RUBY_DEBUG_OPT'] = %q(--break 'Object#add if: i == 1 do: p i ;; p sum')
+        run_rdbg(program, options: "--nonstop --catch RuntimeError") do
+          assert_line_text(/\(rdbg:break\) p i\s+=> 1\s+\(rdbg:break\) p sum\s+=> 0/)
+          assert_line_text(/Stop by #1  BP - Catch  "RuntimeError"/)
+          type 'kill!'
+        end
+      ensure
+        ENV.delete('RUBY_DEBUG_OPT')
+      end
+
+      def test_break_option_needs_a_file_for_a_line
+        run_rdbg(program, options: "--nonstop --break '3' --catch RuntimeError") do
+          assert_line_text(/break 3: give the file too, as FILE:3/)
+          type 'kill!'
+        end
+      end
+    end
+
     class RubyScriptTest < InitScriptTest
       def init_script
         <<~CMD
