@@ -493,30 +493,63 @@ module DEBUGGER__
 
     def initialize pat, cond: nil, command: nil, path: nil, owner: nil
       @pat = pat.freeze
-      @key = [:catch, @pat].freeze
+      @key = (owner ? [:catch, @pat, owner] : [:catch, @pat]).freeze
       @last_exc = nil
 
       super(cond, command, path, owner: owner)
+    end
+
+    # Enabled ones in order; the list is replaced, not changed, so a hook can read it without the lock.
+    @enabled = [].freeze
+    ENABLED_LOCK = Mutex.new
+
+    class << self
+      attr_accessor :enabled
     end
 
     def setup
       @tp = TracePoint.new(:raise){|tp|
         exc = tp.raised_exception
         next if SystemExit === exc
-        next if skip_path?(tp.path)
 
-        next if !safe_eval(tp.binding, @cond) if @cond
-        should_suspend = false
+        # All catch breakpoints see the same raise; the first serves one stop for all.
+        peers = CatchBreakpoint.enabled
+        next unless peers.first.equal?(self)
 
-        exc.class.ancestors.each{|cls|
-          if @pat === cls.name
-            should_suspend = true
-            @last_exc = exc
-            break
-          end
-        }
-        suspend if should_suspend
+        hits = peers.select { |bp| bp.hit?(tp, exc) }
+        next if hits.empty?
+
+        auto_continue = hits.all? { |bp| bp.command && bp.command[2] }
+        hits.each { |bp| bp.prepare_suspend(auto_continue: auto_continue) }
+        primary = hits.find { |bp| bp.owner.nil? } || hits.first
+        ThreadClient.current.on_breakpoint(tp, primary, breakpoints: hits)
       }
+    end
+
+    attr_reader :command
+
+    def hit? tp, exc
+      return false if skip_path?(tp.path)
+      return false if @cond && !safe_eval(tp.binding, @cond)
+      return false unless exc.class.ancestors.any? { |cls| @pat === cls.name }
+
+      @last_exc = exc
+      true
+    end
+
+    def enable
+      super
+      ENABLED_LOCK.synchronize do
+        peers = CatchBreakpoint.enabled
+        CatchBreakpoint.enabled = [*peers, self].freeze unless peers.include?(self)
+      end
+    end
+
+    def disable
+      ENABLED_LOCK.synchronize do
+        CatchBreakpoint.enabled = CatchBreakpoint.enabled.reject { |bp| bp.equal?(self) }.freeze
+      end
+      super
     end
 
     def to_s
