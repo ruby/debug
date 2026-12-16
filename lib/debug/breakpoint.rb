@@ -221,6 +221,8 @@ module DEBUGGER__
         @breakpoints = []
         @tp = TracePoint.new(event) do |tp|
           hits = breakpoints_for_stop(tp)
+          next if hits.empty?
+
           logs, hits = hits.partition(&:log_message)
           logs.each { |bp| bp.log(tp) } unless logs.empty? || ThreadClient.current.management?
           next if hits.empty?
@@ -275,8 +277,13 @@ module DEBUGGER__
         end
       end
 
+      NO_HITS = [].freeze
+
+      # Allocates nothing when no condition holds, the usual case on a hot line.
       private def matching_breakpoints(tp)
-        @breakpoints.select { |bp| !bp.deleted? && bp.condition_met?(tp) }
+        hits = nil
+        @breakpoints.each { |bp| (hits ||= []) << bp if !bp.deleted? && bp.condition_met?(tp) }
+        hits || NO_HITS
       end
     end
 
@@ -764,6 +771,7 @@ module DEBUGGER__
       @method = nil
       @cond_class = nil
       @method_id = nil
+      @peers = [self]
       @sig = "#{klass_name}#{op}#{method_name}".freeze
       @key = owner ? [@sig, owner].freeze : @sig
 
@@ -777,11 +785,16 @@ module DEBUGGER__
     def setup
       @tp = TracePoint.new(:call){|tp|
         # All breakpoints on a method see the same call; the first serves one stop for all.
-        peers = ENABLED[@method_id] || [self]
+        peers = @peers
         next unless peers.first.equal?(self)
 
+        # Conditions first, without allocating: the caller's location is costly on a hot method.
+        hits = nil
+        peers.each { |bp| (hits ||= []) << bp if bp.condition_met?(tp) }
+        next unless hits
+
         caller_location = caller_locations(2, 1).first.to_s
-        hits = peers.select { |bp| bp.hit?(tp, caller_location) }
+        hits.select! { |bp| bp.hit_at?(caller_location) }
         logs, hits = hits.partition(&:log_message)
         logs.each { |bp| bp.log(tp) } unless logs.empty? || ThreadClient.current.management?
         next if hits.empty?
@@ -792,10 +805,15 @@ module DEBUGGER__
     end
 
     attr_reader :command
+    # This breakpoint's ENABLED list, kept here so that the hook needs no hash lookup.
+    attr_writer :peers
 
-    def hit? tp, caller_location
+    def condition_met? tp
       return false if @cond && !safe_eval(tp.binding, @cond)
-      return false if @cond_class && !tp.self.kind_of?(@cond_class)
+      !@cond_class || tp.self.kind_of?(@cond_class)
+    end
+
+    def hit_at? caller_location
       !skip_path?(caller_location) && hit_counted?
     end
 
@@ -804,6 +822,8 @@ module DEBUGGER__
         ENABLED_LOCK.synchronize do
           rest = ENABLED.fetch(id, []).reject { |bp| bp.equal?(self) }
           rest.empty? ? ENABLED.delete(id) : ENABLED[id] = rest
+          rest.each { |bp| bp.peers = rest }
+          @peers = [self]
         end
         @method_id = nil
       end
@@ -868,7 +888,10 @@ module DEBUGGER__
         unless @method_id
           # Taken from the owner so a subclass's or an instance's breakpoint meets its parent's; a redefinition gets a new key.
           @method_id = MODULE_INSTANCE_METHOD.bind_call(@method.owner, @method.name)
-          ENABLED_LOCK.synchronize { ENABLED[@method_id] = [*ENABLED[@method_id], self] }
+          ENABLED_LOCK.synchronize do
+            peers = ENABLED[@method_id] = [*ENABLED[@method_id], self]
+            peers.each { |bp| bp.peers = peers }
+          end
         end
 
       rescue ArgumentError
