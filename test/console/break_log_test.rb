@@ -95,14 +95,25 @@ module DEBUGGER__
         assert_line_text(/log: needs a message/)
         type 'break 2 log: x do: p 1'
         assert_line_text(/log: can not be used with do: or pre:/)
-        type 'break 2 pre: p 1 log: x'
-        assert_line_text(/log: can not be used with do: or pre:/)
         type 'break if: true log: x'
         assert_line_text(/log: needs a line or a method/)
         type 'catch RuntimeError log: x'
         assert_line_text(/log: can not be used with catch/)
         type 'break'
         assert_no_line_text(/BP -/)
+        type 'c'
+      end
+    end
+
+    # As in v1.11.2, which had no log:, a log: after do: or pre: is part of that command.
+    def test_log_keyword_in_a_do_or_pre_command
+      debug_code(program) do
+        type 'break 2 do: p "foo log: bar"'
+        type 'break 8 pre: p "pre log: x"'
+        type 'c'
+        assert_line_text(/"foo log: bar"/)
+        assert_line_num 8
+        assert_line_text(/"pre log: x"/)
         type 'c'
       end
     end
