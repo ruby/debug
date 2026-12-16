@@ -104,6 +104,7 @@ module DEBUGGER__
       @realpaths = {} # path => File.realpath(path), for #stop_stepping?
       @line_breakpoint_lock = Monitor.new
       @line_breakpoint_hooks = {} # [file, line] => [LineBreakpoint::Hook]
+      @line_breakpoint_lines = {} # line => true, the lines of @line_breakpoint_hooks
       @deactivate_lock = Mutex.new
       @deactivated = false
       @bps = {} # bp.key => bp
@@ -169,10 +170,10 @@ module DEBUGGER__
     end
 
     def stop_stepping? file, line, subsession_id = nil, tp = nil
-      location = [file, line]
       if tp
-        hooks = @line_breakpoint_hooks[location] || @line_breakpoint_hooks[[realpath(file), line]]
-        if hooks
+        # Called on every line of a step; most have no hook, which the line number alone tells.
+        if @line_breakpoint_lines.include?(line) &&
+           (hooks = @line_breakpoint_hooks[[file, line]] || @line_breakpoint_hooks[[realpath(file), line]])
           event = tp.event
           iseq = DEBUGGER__.capture_frames(__dir__).first&.iseq
           hook = iseq && (hooks.find { |candidate| candidate.event == event && iseq.same_iseq?(candidate.iseq) } ||
@@ -180,6 +181,7 @@ module DEBUGGER__
           return true if hook&.suspend_on?(tp)
         end
       else
+        location = [file, line]
         return true if @bps[location] || @line_breakpoint_hooks[location]
       end
 
@@ -1962,6 +1964,7 @@ module DEBUGGER__
         hook = LineBreakpoint::Hook.new(iseq, event, bp.line)
         hook.add(bp)
         @line_breakpoint_hooks[key] = hooks + [hook]
+        update_line_breakpoint_lines
       else
         hook.add(bp)
       end
@@ -1975,10 +1978,16 @@ module DEBUGGER__
         remaining = @line_breakpoint_hooks.fetch(key) - [hook]
         if remaining.empty?
           @line_breakpoint_hooks.delete(key)
+          update_line_breakpoint_lines
         else
           @line_breakpoint_hooks[key] = remaining
         end
       end
+    end
+
+    # Replaced, not changed: stepping threads read it without the lock.
+    private def update_line_breakpoint_lines
+      @line_breakpoint_lines = @line_breakpoint_hooks.each_key.map { |_, line| [line, true] }.to_h
     end
 
     def on_load iseq, src
