@@ -134,6 +134,27 @@ module DEBUGGER__
       end
     end
 
+    def test_exception_whose_message_is_not_utf8
+      program = <<~'RUBY'
+         1| begin
+         2|   raise ArgumentError, "caf\xE9"
+         3| rescue ArgumentError
+         4| end
+         5| a = 1
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'setExceptionBreakpoints', filters: ['any']
+
+        stop = req_continue
+        assert_equal 'exception', stop.dig(:body, :reason)
+        assert_line_num 2
+        info = exception_info(stop)
+        assert_equal "caf\u{FFFD}", info[:description]
+
+        req_terminate_debuggee
+      end
+    end
+
     def test_capability_is_advertised
       run_protocol_scenario PROGRAM, cdp: false do
         response = find_response :command, 'initialize', 'V<D'
