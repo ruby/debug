@@ -79,7 +79,12 @@ module DEBUGGER__
       @scenario.push(Proc.new {|test_info|
         next if test_info.mode == 'LOCAL'
 
-        log = test_info.remote_info.debuggee_backlog.join
+        # The debuggee's output comes through another thread, which may not have read it yet.
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 3
+        until (log = test_info.remote_info.debuggee_backlog.join).match?(text) ||
+              Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          sleep 0.05
+        end
         msg = "Expected to include `#{text.inspect}` in\n(\n#{log})\n"
 
         assert_block(FailureMessage.new{create_message(msg, test_info)}) do
