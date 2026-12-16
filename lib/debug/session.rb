@@ -83,6 +83,10 @@ class RubyVM::InstructionSequence
   def first_line
     self.to_a[4][:code_location][0]
   end unless method_defined?(:first_line)
+
+  def code_location
+    self.to_a[4][:code_location]
+  end unless method_defined?(:code_location)
 end if defined?(RubyVM::InstructionSequence)
 
 module DEBUGGER__

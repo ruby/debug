@@ -186,6 +186,17 @@ iseq_last_line(VALUE iseqw)
     rb_iseq_code_location(iseq, NULL, NULL, &line, NULL);
     return INT2NUM(line);
 }
+
+// As to_a[4][:code_location], which takes long for a big ISeq.
+static VALUE
+iseq_code_location(VALUE iseqw)
+{
+    const rb_iseq_t *const iseq = rb_iseqw_to_iseq(iseqw);
+    int first_lineno, first_column, last_lineno, last_column;
+    rb_iseq_code_location(iseq, &first_lineno, &first_column, &last_lineno, &last_column);
+    return rb_ary_new_from_args(4, INT2NUM(first_lineno), INT2NUM(first_column),
+                                INT2NUM(last_lineno), INT2NUM(last_column));
+}
 #endif
 
 #ifdef HAVE_RB_ISEQ
@@ -229,6 +240,7 @@ Init_debug(void)
 #ifdef HAVE_RB_ISEQ_CODE_LOCATION
     rb_define_method(rb_cISeq, "first_line", iseq_first_line, 0);
     rb_define_method(rb_cISeq, "last_line", iseq_last_line, 0);
+    rb_define_method(rb_cISeq, "code_location", iseq_code_location, 0);
 #endif
 
 #ifdef HAVE_RB_ISEQ

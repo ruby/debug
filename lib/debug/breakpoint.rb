@@ -415,7 +415,10 @@ module DEBUGGER__
     end
 
     def try_activate root_iseq = nil
-      candidates = enum_for(:iterate_iseq, root_iseq).map { |iseq| [iseq, LineBreakpoint.line_events(iseq)] }
+      # Most iseqs of a big file end before the line, and so have no line to stop on.
+      candidates = enum_for(:iterate_iseq, root_iseq).filter_map { |iseq|
+        [iseq, LineBreakpoint.line_events(iseq)] unless iseq.last_line < line
+      }
       nearest = LineBreakpoint.nearest_iseq(candidates, line, @hook_call)
 
       if nearest
@@ -447,8 +450,8 @@ module DEBUGGER__
     # keeps the method (see nearest_iseq).
     # A line with no stop (line 0 for the first stop) keeps the first found.
     def self.preferred_on_tie? iseq, other
-      first, last = iseq.to_a[4][:code_location].each_slice(2).to_a
-      other_first, other_last = other.to_a[4][:code_location].each_slice(2).to_a
+      first, last = iseq.code_location.each_slice(2).to_a
+      other_first, other_last = other.code_location.each_slice(2).to_a
       return false if first == other_first && last == other_last
 
       inside = (first <=> other_first) >= 0 && (last <=> other_last) <= 0
@@ -470,7 +473,7 @@ module DEBUGGER__
       exact = candidates.filter_map do |iseq, line_events|
         events = line_events[line]
         next unless events && !def_line?(iseq, events, line) && (ev = stop_event(events))
-        first, last = iseq.to_a[4][:code_location].each_slice(2).to_a
+        first, last = iseq.code_location.each_slice(2).to_a
         [iseq, ev, first, last]
       end
       exact.sort_by! { |_, _, first, last| [first, last.map(&:-@)] }
