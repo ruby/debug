@@ -122,6 +122,34 @@ module DEBUGGER__
     end
   end
 
+  class BreakPendingMethodPastClassWithOwnNameTest < ConsoleTestCase
+    def program
+      <<~RUBY
+     1| class Weird
+     2|   def self.name(x); "weird"; end
+     3| end
+     4|
+     5| class Later
+     6|   def foo
+     7|     :foo
+     8|   end
+     9| end
+    10|
+    11| Later.new.foo
+      RUBY
+    end
+
+    # Ending Weird's body must not call Weird.name, which takes an argument.
+    def test_pending_method_breakpoint_past_a_class_that_defines_name
+      debug_code(program) do
+        type 'b Later#foo'
+        type 'c'
+        assert_line_num 7
+        type 'c'
+      end
+    end
+  end
+
   class BreakAtClassMethodsTest < ConsoleTestCase
     def program
       <<~RUBY

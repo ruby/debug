@@ -1990,8 +1990,12 @@ module DEBUGGER__
       def singleton_method_added mid; end
     end
 
+    # Bound methods, as a class may define its own `name` or `method`.
+    MODULE_NAME = Module.instance_method(:name)
+    KERNEL_METHOD = Kernel.instance_method(:method)
+
     def self.create_method_added_tracker mod, method_added_id, method_accessor = :method
-      m = mod.__send__(method_accessor, method_added_id)
+      m = method_accessor == :method ? KERNEL_METHOD.bind_call(mod, method_added_id) : mod.instance_method(method_added_id)
       METHOD_ADDED_TRACKERS[m] = TracePoint.new(:call) do |tp|
         SESSION.method_added tp
       end
@@ -1999,7 +2003,7 @@ module DEBUGGER__
 
     # A class that defines no method itself, such as one that inherits the method, resolves at the end of its body.
     def class_end mod
-      if name = mod.name
+      if name = MODULE_NAME.bind_call(mod)
         try_pending_method_breakpoints { |bp| bp.klass_name?(name) }
       end
     end
