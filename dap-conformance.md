@@ -2,7 +2,8 @@
 
 ## StackTrace
 
-The reference is the repository's [DAP schema](debugAdapterProtocol.json),
+The reference is the DAP schema, `debugAdapterProtocol.json` (the protocol
+tests download it into the repository root; it is not checked in),
 particularly `StackTraceArguments` and `StackTraceResponse`. The adapter
 processes the request and result in [server_dap.rb](lib/debug/server_dap.rb).
 
@@ -27,7 +28,7 @@ page and a request for the rest, including stable frame IDs and `totalFrames`.
 
 ### Schema coverage
 
-The protocol tests already load the checked-in schema when `json-schema` is
+The protocol tests already load the downloaded schema when `json-schema` is
 available. `assert_dap_response` validates the command-specific response
 fragment. The base envelope, error responses, and event coverage still need
 an audit. The paging assertions compare messages from the same stopped
@@ -37,7 +38,7 @@ debuggee, including the consistency of frame IDs across requests.
 
 - Stack trace tests on Ruby 4.0.10 reproduced the paging and frame ID failures
   before the fix. All four tests passed after the fix.
-- The protocol suite passed all 69 tests with the checked-in schema enabled
+- The protocol suite passed all 69 tests with the downloaded schema enabled
   through `json-schema` 6.2.1. The test support suite had three existing
   omissions and no failures.
 - The console suite had one color test failure and one existing omission.
@@ -46,7 +47,7 @@ debuggee, including the consistency of frame IDs across requests.
 
 ## Array variables
 
-[`VariablesArguments`](debugAdapterProtocol.json) defines the filter and
+The schema's `VariablesArguments` defines the filter and
 paging behavior. Array child counts include `#class`, instance variables,
 and actual indexed elements, including elements whose value is `nil`.
 
@@ -305,8 +306,9 @@ Decisions still open.
   reload retains its owner. A console line breakpoint and a DAP line
   breakpoint can share an executable location. Each condition is evaluated
   once per hit, and a single stop reports the IDs of the matching DAP
-  registrations in `hitBreakpointIds`. Exception registrations still use
-  the exception name as a shared key.
-- The checked-in `ErrorResponse` schema requires a body even though its
+  registrations in `hitBreakpointIds`. Exception registrations are owned
+  the same way, so a console `catch` and a DAP exception filter on one class
+  coexist and share a stop.
+- The schema's `ErrorResponse` requires a body even though its
   description makes structured error details optional. Reconcile the schema
   and client expectations before changing the existing error envelope.
