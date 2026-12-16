@@ -7,7 +7,7 @@ module DEBUGGER__
     def program(path)
       <<~RUBY
         1| a = 1
-        2| require_relative #{path.dump}
+        2| ($extra_iseq = RubyVM::InstructionSequence.compile_file(#{path.dump})).eval
         3| Lib::Foo.new.bar(1)
         4| b = 2
       RUBY
@@ -33,6 +33,8 @@ module DEBUGGER__
     end
 
     EXTRA_LINES = 14
+    # A required file's top-level iseqs are garbage once it has run, and a GC drops them with
+    # their lines' stops; the program keeps the top iseq, which keeps the whole tree alive.
     # Blank and comment lines have no event; line 1 is `module Lib` and line 11 a block's `do`.
     EXTRA_STOP_LINES = [1, 2, 3, 4, 7, 8, 9, 11, 12, 13, 14].freeze
 
@@ -45,6 +47,7 @@ module DEBUGGER__
           req_continue
           assert_line_num 4
 
+          gc_on_debuggee
           assert_equal EXTRA_STOP_LINES, locations(extra.path, 1, EXTRA_LINES)
 
           # A breakpoint set on one of the lines stops there; one set on another line moves.
@@ -56,6 +59,11 @@ module DEBUGGER__
           req_terminate_debuggee
         end
       end
+    end
+
+    def gc_on_debuggee
+      frame = send_dap_request('stackTrace', threadId: 1, startFrame: 0, levels: 1).dig(:body, :stackFrames, 0, :id)
+      send_dap_request 'evaluate', expression: 'GC.start; nil', frameId: frame, context: 'repl'
     end
 
     def test_a_single_line_and_a_range
