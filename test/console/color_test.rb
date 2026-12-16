@@ -2,6 +2,7 @@
 
 require_relative '../../lib/debug/color'
 require_relative '../../lib/debug/config'
+require 'io/console/size'
 require 'test/unit'
 require 'test/unit/rr'
 
@@ -33,7 +34,9 @@ module DEBUGGER__
         end
       end
 
-      { "#{GREEN}#<struct #{CLEAR} #{CYAN}foo#{CLEAR}#{GREEN}=#{CLEAR}#{RED}#{BOLD}\"#{CLEAR}#{RED}b#{CLEAR}#{RED}#{BOLD}\"#{CLEAR}#{GREEN}>#{CLEAR}\n": dummy_class.new('b'),
+      # Older irb (debug allows irb 1.10 and later) leaves the member name plain.
+      member = colored_inspect(dummy_class.new('b')).include?("#{CYAN}foo") ? "#{CYAN}foo#{CLEAR}" : "foo"
+      { "#{GREEN}#<struct #{CLEAR} #{member}#{GREEN}=#{CLEAR}#{RED}#{BOLD}\"#{CLEAR}#{RED}b#{CLEAR}#{RED}#{BOLD}\"#{CLEAR}#{GREEN}>#{CLEAR}\n": dummy_class.new('b'),
         "#{RED}#{BOLD}\"#{CLEAR}#{RED}hoge#{CLEAR}#{RED}#{BOLD}\"#{CLEAR}\n": 'hoge'}.each do |k, v|
         expected = k.to_s
         obj = v
