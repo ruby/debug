@@ -42,8 +42,9 @@ module DEBUGGER__
         type 'c'
         6.times do
           assert_line_num 2
-          type 'p [:i, i]'
-          assert_line_text(/\[:i, [01]\]/)
+          # A query, not an evaluation: a stop during an evaluation is served in it.
+          type 'info'
+          assert_line_text(/\bi = [01]\b/)
           type 'c'
         end
       end
@@ -98,6 +99,9 @@ module DEBUGGER__
     end
 
     def test_a_stop_in_an_evaluation_on_the_selected_thread_is_served
+      # The main thread stops at binding.b in a TracePoint event; its nested stop needs another one in it.
+      omit 'needs TracePoint.allow_reentry' unless TracePoint.respond_to? :allow_reentry
+
       debug_code(program) do
         type 'c'
         assert_line_num 9
@@ -124,9 +128,10 @@ module DEBUGGER__
        4|   n = 4
        5|   n
        6| end
-       7| sleep 0.1
-       8| binding.b
-       9| worker.join
+       7| waker = Object.new
+       8| waker.define_singleton_method(:inspect) { q << 1; sleep 0.5; 'waker' }
+       9| binding.b
+      10| worker.join
       RUBY
     end
 
@@ -134,16 +139,65 @@ module DEBUGGER__
       debug_code(program) do
         type 'b 4'
         type 'c'
-        assert_line_num 8
-        # The worker stops during the evaluation; its stop waits until this one ends.
-        type 'p q << 1; sleep 0.5; :pushed'
-        assert_line_text(/=> :pushed/)
+        assert_line_num 9
+        # The worker stops while `info` shows waker; `info` is no evaluation, so the stop waits until this one ends.
+        type 'info'
+        assert_line_text(/waker = waker/)
         type 'thread 1'
         assert_line_text(/is not controllable yet/)
         type 'c'
         assert_line_num 4
         type 'p Thread.current == Thread.main'
         assert_line_text(/=> false/)
+        type 'c'
+      end
+    end
+  end
+
+  class StopInEvaluationTest < ConsoleTestCase
+    def program
+      <<~RUBY
+       1| def work
+       2|   :worked
+       3| end
+       4| binding.b(pre: 'p Thread.new { work }.value')
+       5| :main
+      RUBY
+    end
+
+    # The evaluation waits for the worker, so the worker's stop cannot wait until the evaluation ends.
+    def test_a_stop_during_an_evaluation_is_served_in_it
+      debug_code(program) do
+        type 'b 2'
+        type 'c'
+        assert_line_num 2
+        type 'p Thread.current == Thread.main'
+        assert_line_text(/=> false/)
+        type 'c'
+        assert_line_text(/=> :worked/)
+        type 'c'
+      end
+    end
+
+    # An evaluation in the nested stop stops the other threads when it returns; continuing must run them again.
+    def test_continue_after_an_evaluation_in_a_nested_stop
+      debug_code(<<~RUBY) do
+         1| def work
+         2|   a = 2
+         3|   a += 1
+         4|   a
+         5| end
+         6| binding.b(pre: 'p Thread.new { work }.value')
+         7| :main
+      RUBY
+        type 'b 2'
+        type 'c'
+        assert_line_num 2
+        type 'p a'
+        assert_line_text(/=> nil/)
+        type 'c'
+        assert_line_text(/=> 3/)
+        assert_line_num 6
         type 'c'
       end
     end

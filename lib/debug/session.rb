@@ -127,6 +127,10 @@ module DEBUGGER__
       @process_group = ProcessGroup.new
       @subsession_stack = []
       @deferred_suspends = []
+      @evaluations = [] # running Evaluation, innermost last
+      @evaluation_id = 0
+      @evaluation_lock = Mutex.new
+      @nested_stop_left = false
       @subsession_id = 0
 
       @frame_map = {} # for CDP: {id => frame_depth}
@@ -301,7 +305,44 @@ module DEBUGGER__
     end
 
     def request_eval type, src
-      request_tc_with_restarted_threads [:eval, type, src]
+      request_evaluation [:eval, type, src]
+    end
+
+    # An evaluation running program code in a thread at its stop; depth is the number of stops served when it began.
+    Evaluation = Struct.new(:tc, :id, :depth)
+
+    # Registered before the threads restart, so that no stop caused by the evaluation is taken for an earlier one.
+    def request_evaluation req
+      @evaluation_lock.synchronize{
+        @evaluations << Evaluation.new(@tc, @evaluation_id += 1, @subsession_stack.size)
+      }
+      request_tc_with_restarted_threads req
+    end
+
+    # can be called by other threads, also in a signal handler
+    def current_evaluation
+      @evaluations.last&.id
+    end
+
+    # called by the evaluating thread before it sends the result
+    def evaluation_finished tc
+      @evaluation_lock.synchronize{
+        if i = @evaluations.rindex{|e| e.tc == tc}
+          @evaluations.delete_at i
+        end
+      }
+    end
+
+    # Whether the thread runs an evaluation and has not stopped in it.
+    private def evaluating? tc
+      e = @evaluation_lock.synchronize{ @evaluations.reverse_each.find{|ev| ev.tc == tc} }
+      e && !@subsession_stack.drop(e.depth).include?(tc)
+    end
+
+    # The evaluation may wait for the stopping thread, so its stop cannot wait until the current stop ends.
+    private def stopped_in_evaluation? tc
+      return false unless id = tc.stop_evaluation
+      @evaluation_lock.synchronize{ @evaluations.any?{|e| e.id == id} }
     end
 
     def process_event evt
@@ -310,7 +351,7 @@ module DEBUGGER__
       if ev == :suspend
         # Nesting another thread's stop would leave the stop being served without a prompt or a reply.
         # The selected thread (@tc) may differ from the served one after a thread switch.
-        if in_subsession? && @subsession_stack.last != tc && @tc != tc
+        if in_subsession? && @subsession_stack.last != tc && @tc != tc && !stopped_in_evaluation?(tc)
           @deferred_suspends << evt
           return
         end
@@ -352,7 +393,8 @@ module DEBUGGER__
       end
 
       # A protocol query may have been sent to a different stopped thread.
-      @tc = tc unless ev == :protocol_result
+      # No thread is selected when an evaluation returns after a nested stop.
+      @tc = tc unless ev == :protocol_result && @tc
 
       case ev
       when :init
@@ -432,12 +474,21 @@ module DEBUGGER__
           stop_all_threads
         end
 
+        notify_stop_resumed
         wait_command_loop
 
       when :protocol_result
         process_protocol_result ev_args
+        notify_stop_resumed
         wait_command_loop
       end
+    end
+
+    # Continuing a nested stop told the client that the threads run, but the enclosing stop goes on.
+    private def notify_stop_resumed
+      return unless @nested_stop_left
+      @nested_stop_left = false
+      @ui.event :stop_resumed, @tc.id
     end
 
     def add_preset_commands name, cmds, kick: true, continue: true
@@ -1765,6 +1816,8 @@ module DEBUGGER__
     # so the session thread decides by what it has been told and what it has sent.
     # A stop not served yet does not count: resuming it would skip serving it.
     def stopped_thread_client? tc
+      # A thread evaluating at its stop takes no command until the evaluation returns.
+      return false if evaluating?(tc)
       tc == @tc || @subsession_stack.include?(tc) || tc.pause_unhandled?
     end
 
@@ -1812,6 +1865,8 @@ module DEBUGGER__
     private def enter_subsession
       @ui.event :subsession_entered
       @subsession_id += 1
+      # A stop again (e.g. a step) after leaving a nested one: the enclosing stop has not resumed yet.
+      @nested_stop_left = false
       if !@subsession_stack.empty?
         DEBUGGER__.debug{ "Enter subsession (nested #{@subsession_stack.size})" }
       else
@@ -1830,10 +1885,14 @@ module DEBUGGER__
       if @subsession_stack.empty?
         DEBUGGER__.debug{ "Leave subsession" }
         @ui.event :subsession_leaving
+        @nested_stop_left = false
         @process_group.unlock
         restart_all_threads
       else
         DEBUGGER__.debug{ "Leave subsession (nested #{@subsession_stack.size})" }
+        @nested_stop_left = true
+        # The enclosing stop runs an evaluation with the threads restarted; an evaluation here stopped them again.
+        restart_all_threads
       end
 
       # The user may have switched to another thread; the stop served here ends anyway.
