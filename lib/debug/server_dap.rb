@@ -241,7 +241,12 @@ module DEBUGGER__
         str = @send_lock.synchronize do
           # Debuggee threads also send (logpoint output); seq must stay unique and in order.
           kw[:seq] = @seq += 1
-          str = JSON.dump(kw)
+          str = begin
+            JSON.dump(kw)
+          rescue JSON::GeneratorError, EncodingError
+            # A string from the program (an exception's message, a value) is not valid UTF-8.
+            JSON.dump(utf8_strings(kw))
+          end
           sock.write "Content-Length: #{str.bytesize}\r\n\r\n#{str}"
           str
         end
@@ -251,6 +256,15 @@ module DEBUGGER__
       $stderr.puts "#{e.inspect} rescued during sending message"
     rescue IOError
       # The reader closed the socket when the client went away.
+    end
+
+    private def utf8_strings obj
+      case obj
+      when String then Breakpoint.utf8(obj)
+      when Hash then obj.to_h { |k, v| [k, utf8_strings(v)] }
+      when Array then obj.map { |v| utf8_strings(v) }
+      else obj
+      end
     end
 
     def send_response req, success: true, message: nil, **kw
