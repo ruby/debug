@@ -1015,6 +1015,8 @@ module DEBUGGER__
       register_command 'irb' do |arg|
         if @ui.remote?
           @ui.puts "\nIRB is not supported on the remote console."
+        elsif CONFIG[:batch]
+          @ui.puts "IRB is not supported in batch mode."
         else
           config_set :irb_console, true
         end
@@ -2067,6 +2069,9 @@ module DEBUGGER__
     end
 
     def activate_irb_integration
+      # IRB reads the input itself; batch mode must read none.
+      return if CONFIG[:batch]
+
       require_relative "irb_integration"
       thc = get_thread_client(@session_server)
       thc.activate_irb_integration
