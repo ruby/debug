@@ -16,7 +16,12 @@ module DEBUGGER__
     end
 
     def teardown
-      kill_remote_debuggee TestInfo.new(remote_info: @remote_info), force: true if @remote_info
+      if @remote_info
+        # Not TestInfo.new(remote_info: ...): before Ruby 3.2 that sets the first member.
+        info = TestInfo.new
+        info.remote_info = @remote_info
+        kill_remote_debuggee info, force: true
+      end
       super
     end
 
