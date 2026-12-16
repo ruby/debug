@@ -308,7 +308,8 @@ module DEBUGGER__
 
       if ev == :suspend
         # Nesting another thread's stop would leave the stop being served without a prompt or a reply.
-        if in_subsession? && @subsession_stack.last != tc
+        # The selected thread (@tc) may differ from the served one after a thread switch.
+        if in_subsession? && @subsession_stack.last != tc && @tc != tc
           @deferred_suspends << evt
           return
         end
@@ -1759,8 +1760,9 @@ module DEBUGGER__
 
     # A thread updates its mode by itself, later than it takes a command or sends a reply,
     # so the session thread decides by what it has been told and what it has sent.
+    # A stop not served yet does not count: resuming it would skip serving it.
     def stopped_thread_client? tc
-      tc == @tc || tc.stop_unhandled?
+      tc == @tc || @subsession_stack.include?(tc) || tc.pause_unhandled?
     end
 
     private def thread_stopper
@@ -1820,7 +1822,7 @@ module DEBUGGER__
 
     private def leave_subsession type
       raise '[BUG] leave_subsession: not entered' if @subsession_stack.empty?
-      @subsession_stack.pop
+      served_tc = @subsession_stack.pop
 
       if @subsession_stack.empty?
         DEBUGGER__.debug{ "Leave subsession" }
@@ -1831,6 +1833,10 @@ module DEBUGGER__
         DEBUGGER__.debug{ "Leave subsession (nested #{@subsession_stack.size})" }
       end
 
+      # The user may have switched to another thread; the stop served here ends anyway.
+      served_tc << :continue if served_tc != @tc
+      # A paused thread taking a command must not be resumed again as a pause.
+      @tc.stop_handled
       request_tc type if type
       @tc = nil
     rescue Exception => e

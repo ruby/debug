@@ -175,8 +175,8 @@ module DEBUGGER__
     # Only this thread assigns @stop_status and only the session thread sets handled, so they do not overwrite each other.
     StopStatus = Struct.new(:kind, :handled)
 
-    def stop_unhandled?
-      (status = @stop_status) && !status.handled
+    def pause_unhandled?
+      (status = @stop_status) && status.kind == :pause && !status.handled
     end
 
     def stop_handled

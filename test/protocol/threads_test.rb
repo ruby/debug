@@ -106,6 +106,37 @@ module DEBUGGER__
       end
     end
 
+    def test_continue_after_evaluating_in_the_worker_resumes_the_stopped_thread
+      run_protocol_scenario PROGRAM, cdp: false do
+        _main, worker = stop_with_two_threads
+        worker_frame = stack_frames(worker).find { |frame| frame[:name].match?(/dap_worker/) }
+
+        evaluated = send_dap_request 'evaluate', frameId: worker_frame.fetch(:id), expression: 'worker_value.first'
+        assert_equal '"worker"', evaluated.dig(:body, :result)
+
+        assert_equal true, send_dap_request('continue', threadId: worker).fetch(:success)
+        wait_for_main_to_run
+
+        req_terminate_debuggee
+      end
+    end
+
+    def test_continue_after_stepping_the_worker_resumes_the_stopped_thread
+      run_protocol_scenario PROGRAM, cdp: false do
+        _main, worker = stop_with_two_threads
+        stack_frames(worker)
+
+        assert_equal true, send_dap_request('next', threadId: worker).fetch(:success)
+        stopped = find_response :event, 'stopped', 'V<D'
+        assert_equal worker, stopped.dig(:body, :threadId)
+
+        assert_equal true, send_dap_request('continue', threadId: worker).fetch(:success)
+        wait_for_main_to_run
+
+        req_terminate_debuggee
+      end
+    end
+
     def test_invalid_step_thread_leaves_debuggee_stopped
       run_protocol_scenario PROGRAM, cdp: false do
         main, = stop_with_two_threads
@@ -178,6 +209,12 @@ module DEBUGGER__
       worker = threads.find { |thread| thread.fetch(:name).end_with?(' dap-worker') }
       assert_not_nil worker, threads.inspect
       [main, worker.fetch(:id)]
+    end
+
+    def wait_for_main_to_run
+      Timeout.timeout(TIMEOUT_SEC) do
+        Thread.pass until @remote_info.debuggee_backlog.any? { |line| line.include?('dap worker running') }
+      end
     end
 
     def stack_frames(thread)
