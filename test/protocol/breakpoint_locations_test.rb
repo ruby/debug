@@ -118,6 +118,25 @@ module DEBUGGER__
       end
     end
 
+    # Compiled from a string, the file must still be read as ruby reads it: UTF-8 unless a magic comment says otherwise.
+    def test_a_file_with_non_ascii_source_not_loaded_yet
+      @extra_source = "def あいさつ(名前)\n  名前 =~ /\\p{Hiragana}/\nend\n"
+      with_extra_tempfile do |extra|
+        run_protocol_scenario program(extra.path).sub(/^2\|.*$/, '2| nil'), cdp: false do
+          assert_equal [1, 2, 3], locations(extra.path, 1, 3)
+          req_terminate_debuggee
+        end
+      end
+
+      @extra_source = "# coding: euc-jp\ns = \"\xC6\xFC\xCB\xDC\"\nt = 1\n".b
+      with_extra_tempfile do |extra|
+        run_protocol_scenario program(extra.path).sub(/^2\|.*$/, '2| nil'), cdp: false do
+          assert_equal [2, 3], locations(extra.path, 1, 3)
+          req_terminate_debuggee
+        end
+      end
+    end
+
     def test_invalid_arguments_are_rejected
       with_extra_tempfile do |extra|
         run_protocol_scenario program(extra.path), cdp: false do
