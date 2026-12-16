@@ -70,6 +70,70 @@ module DEBUGGER__
       end
     end
 
+    def test_exception_info_survives_raising_backtrace_and_cause
+      program = <<~RUBY
+         1| class BrokenError < RuntimeError
+         2|   def backtrace; raise 'backtrace exploded'; end
+         3|   def cause; raise 'cause exploded'; end
+         4| end
+         5| begin
+         6|   raise BrokenError, 'broken'
+         7| rescue BrokenError
+         8| end
+         9| a = 1
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'setExceptionBreakpoints', filters: ['any']
+
+        stop = req_continue
+        assert_line_num 6
+        info = exception_info(stop)
+        assert_equal 'BrokenError', info[:exceptionId]
+        details = info[:details]
+        assert_equal 'broken', details[:message]
+        assert_match(/RuntimeError raised by #backtrace/, details[:stackTrace])
+        assert_nil details[:innerException]
+
+        req_terminate_debuggee
+      end
+    end
+
+    def test_exception_info_survives_an_odd_class_name_and_endless_causes
+      program = <<~RUBY
+         1| class SymbolNameError < RuntimeError
+         2|   def self.name; :sym; end
+         3| end
+         4| class FreshCauseError < RuntimeError
+         5|   def cause; FreshCauseError.new('fresh'); end
+         6| end
+         7| [SymbolNameError, FreshCauseError].each do |klass|
+         8|   begin
+         9|     raise klass, 'odd'
+        10|   rescue klass
+        11|   end
+        12| end
+        13| a = 1
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'setExceptionBreakpoints', filters: ['any']
+
+        stop = req_continue
+        assert_line_num 9
+        info = exception_info(stop)
+        assert_equal 'SymbolNameError', info[:exceptionId]
+        assert_equal 'SymbolNameError', info.dig(:details, :typeName)
+
+        stop = req_continue
+        assert_line_num 9
+        details = exception_info(stop)[:details]
+        depth = 0
+        depth += 1 while details = details[:innerException]&.first
+        assert_operator depth, :<=, 10
+
+        req_terminate_debuggee
+      end
+    end
+
     def test_capability_is_advertised
       run_protocol_scenario PROGRAM, cdp: false do
         response = find_response :command, 'initialize', 'V<D'
