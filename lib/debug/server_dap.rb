@@ -238,10 +238,12 @@ module DEBUGGER__
 
     def send **kw
       if sock = @sock
-        kw[:seq] = @seq += 1
-        str = JSON.dump(kw)
-        @send_lock.synchronize do
+        str = @send_lock.synchronize do
+          # Debuggee threads also send (logpoint output); seq must stay unique and in order.
+          kw[:seq] = @seq += 1
+          str = JSON.dump(kw)
           sock.write "Content-Length: #{str.bytesize}\r\n\r\n#{str}"
+          str
         end
         show_protocol '<', str
       end
