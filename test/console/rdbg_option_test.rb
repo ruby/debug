@@ -215,6 +215,14 @@ module DEBUGGER__
         ENV.delete('RUBY_DEBUG_OPT')
       end
 
+      def test_break_option_runs_to_the_breakpoint
+        run_rdbg(program, options: "--break 'Object#add'") do
+          assert_line_text(/Stop by #0  BP - Method  Object#add/)
+          assert_line_num 1
+          type 'kill!'
+        end
+      end
+
       def test_break_option_needs_a_file_for_a_line
         run_rdbg(program, options: "--nonstop --break '3' --catch RuntimeError") do
           assert_line_text(/break 3: give the file too, as FILE:3/)
@@ -267,7 +275,7 @@ module DEBUGGER__
     end
 
     def test_batch_takes_e_commands_at_a_stop_then_quits
-      out = run_batch(<<~RUBY, "--batch -n --catch RuntimeError -e 'p x ;; bt 1'")
+      out = run_batch(<<~RUBY, "--batch --catch RuntimeError -e 'p x ;; bt 1'")
         x = 1
         begin; raise 'boom'; rescue; end
         puts :after_rescue
