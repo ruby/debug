@@ -284,13 +284,13 @@ Please see the extension page for more details.
 
 ## Attach mode for remote debugging
 
-You can use this debugger as a remote debugger.
+You can use this debugger as a remote debugger: the program runs as a debuggee that opens a port (`rdbg --open`), and a debug console attaches to it from another terminal (`rdbg --attach`).
 For example, it will help in the following situations:
 
 * Your application does not run on TTY, and it is hard to use `binding.pry` or `binding.irb`.
-  * Your application is running on a Docker container, and there is no TTY.
+  * Your application is running in a Docker container, and there is no TTY.
   * Your application is running as a daemon.
-  * Your application uses pipe for `STDIN` or `STDOUT`.
+  * Your application uses pipes for `STDIN` or `STDOUT`.
 * Your application is running as a daemon and you want to query the running status (checking a backtrace and so on).
 
 You can run your application as a remote debuggee, and the remote debugger console can attach to the debuggee anytime.
@@ -299,10 +299,10 @@ You can run your application as a remote debuggee, and the remote debugger conso
 
 There are multiple ways to run your program as a debuggee:
 
-| Stop at program start | [`rdbg` option](https://github.com/ruby/debug#rdbg---open-or-rdbg--o-for-short) | [require](https://github.com/ruby/debug#require-debugopen-in-a-program) | [debugger API](https://github.com/ruby/debug#start-by-method) |
-| --------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Yes                   | `rdbg --open`                                                                   | `require "debug/open"`                                                  | `DEBUGGER__.open`                                             |
-| No                    | `rdbg --open --nonstop`                                                         | `require "debug/open_nonstop"`                                          | `DEBUGGER__.open(nonstop: true)`                              |
+| Stop at program start | [`rdbg` option](#rdbg---open-or-rdbg--o-for-short) | [require](#require-debugopen-in-a-program) | [debugger API](#start-by-method) |
+| --------------------- | -------------------------------------------------- | ------------------------------------------ | -------------------------------- |
+| Yes                   | `rdbg --open`                                      | `require "debug/open"`                     | `DEBUGGER__.open`                |
+| No                    | `rdbg --open --nonstop`                            | `require "debug/open_nonstop"`             | `DEBUGGER__.open(nonstop: true)` |
 
 #### `rdbg --open` (or `rdbg -O` for short)
 
@@ -335,8 +335,8 @@ $ rdbg -A
 (rdbg:remote)
 ```
 
-If there are no other files in the default directory, `rdbg --attach` will automatically connect to the UNIX domain socket listed.
-If there are multiple files, you need to specify which to use.
+If only one debuggee is waiting in the default directory, `rdbg --attach` connects to it.
+If none is waiting, it says so. If more are waiting, it lists their names, and you give one: `rdbg --attach <name>` (a full socket path also works).
 
 When `rdbg --attach` connects to the debuggee, you can use any debug commands (set breakpoints, continue the program, and so on) like the local debug console.
 When a debuggee program exits, the remote console will also terminate.
@@ -344,14 +344,15 @@ When a debuggee program exits, the remote console will also terminate.
 NOTE: If you use the `quit` command, only the remote console exits and the debuggee program continues to run (and you can connect it again).
 If you want to exit the debuggee program, use `kill` command.
 
-If you want to use TCP/IP for remote debugging, you need to specify the port and host with `--port` like `rdbg --open --port 12345` and it binds to `localhost:12345`.
-You can add an optional `--port_range` to try multiple ports in a reliable way.
-For example, `rdbg --open --port 12345 --port_range 10` will try to bind to 12345, 12346, 12347,… until it finds an available port.
+If you want to use TCP/IP for remote debugging, you need to specify the port with `--port` like `rdbg --open --port 12345` and it binds to `localhost:12345`.
+You can add an optional `--port-range` to try multiple ports in a reliable way.
+For example, `rdbg --open --port 12345 --port-range 10` will try to bind to 12345, 12346, 12347,… until it finds an available port.
 
-To connect to the debuggee, you need to specify the port.
+To connect to the debuggee, you need to specify the port (and the host, if it is not `localhost`).
 
 ```console
 $ rdbg --attach 12345
+$ rdbg --attach hostname 12345
 ```
 
 If you want to choose the host to bind, you can use `--host` option.
@@ -375,7 +376,7 @@ $ RUBY_DEBUG_PORT=12345 ruby target.rb
 
 ### Integration with external debugger frontend
 
-You can attach with external debugger frontend with VSCode and Chrome.
+You can attach with an external debugger frontend: VSCode or Chrome.
 
 ```
 $ rdbg --open=[frontend] target.rb
@@ -461,7 +462,7 @@ Using `rdbg --open=chrome` will show the following message:
 
 ```console
 $ rdbg target.rb --open=chrome
-DEBUGGER: Debugger can attach via TCP/IP (127.0.0.1:43633)
+DEBUGGER: Debugger can attach via TCP/IP (127.0.0.1:57231)
 DEBUGGER: With Chrome browser, type the following URL in the address-bar:
 
    devtools://devtools/bundled/inspector.html?v8only=true&panel=sources&ws=127.0.0.1:57231/b32a55cd-2eb5-4c5c-87d8-b3dfc59d80ef
@@ -472,7 +473,7 @@ DEBUGGER: wait for debugger connection...
 Type the following in the address bar on Chrome browser, and you can continue the debugging with chrome browser:
 
 ```txt
-devtools://devtools/bundled/inspector.html?v8only=true&panel=sources&ws=127.0.0.1:57231/b32a55cd-2eb5-4c5c-87d8-b3dfc59d80ef`
+devtools://devtools/bundled/inspector.html?v8only=true&panel=sources&ws=127.0.0.1:57231/b32a55cd-2eb5-4c5c-87d8-b3dfc59d80ef
 ```
 
 Similar to VSCode, you can use `open chrome` to open the debugger in Chrome.
