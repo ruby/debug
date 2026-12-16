@@ -81,6 +81,41 @@ module DEBUGGER__
     end
   end
 
+  class ThreadSwitchEvaluationTest < ConsoleTestCase
+    def program
+      <<~RUBY
+       1| $n = 0
+       2| worker = Thread.new do
+       3|   loop { $n += 1 }
+       4| end
+       5| sleep 0.1
+       6| binding.b
+       7| m = $n
+       8| 500.times { break if $n > m; sleep 0.01 }
+       9| binding.b
+      10| worker.kill
+      RUBY
+    end
+
+    # The evaluation compiles code, which the thread reports from within its stop.
+    def test_continue_after_evaluating_on_another_thread_resumes_it
+      debug_code(program) do
+        type 'c'
+        assert_line_num 6
+        type 'thread 1'
+        assert_line_text(/--> #1 /)
+        type 'p $n.class'
+        assert_line_text(/=> Integer/)
+        type 'thread 0'
+        type 'c'
+        assert_line_num 9
+        type 'p $n > m'
+        assert_line_text(/=> true/)
+        type 'c'
+      end
+    end
+  end
+
   class ThreadSwitchNestedStopTest < ConsoleTestCase
     def program
       <<~RUBY
