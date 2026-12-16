@@ -260,12 +260,12 @@ module DEBUGGER__
 
   class BatchOptionTest < ConsoleTestCase
     # stdin stays open: batch mode must end without reading it.
-    def run_batch program, options
+    def run_batch program, options, env: {}
       Tempfile.create(['batch', '.rb']) do |f|
         f.write program
         f.close
         # Other console tests leave RUBY_DEBUG_TEST_UI set, which adds INTERNAL_INFO lines.
-        IO.popen({'RUBY_DEBUG_TEST_UI' => nil}, "#{RDBG_EXECUTABLE} #{options} -- #{f.path}", 'r+', err: [:child, :out]) do |io|
+        IO.popen({'RUBY_DEBUG_TEST_UI' => nil}.merge(env), "#{RDBG_EXECUTABLE} #{options} -- #{f.path}", 'r+', err: [:child, :out]) do |io|
           Timeout.timeout(TIMEOUT_SEC) { io.read }
         rescue Timeout::Error
           Process.kill(:KILL, io.pid)
@@ -323,6 +323,17 @@ module DEBUGGER__
       RUBY
       assert_match(/\(rdbg:batch\) quit/, out)
       assert_not_match(/^at_the_end$/, out)
+    end
+
+    # IRB would read stdin itself.
+    def test_batch_ignores_irb_console
+      out = run_batch(<<~RUBY, "--batch --catch RuntimeError -e 'p x'", env: {'RUBY_DEBUG_IRB_CONSOLE' => 'true'})
+        x = 1
+        begin; raise 'boom'; rescue; end
+        puts :after_rescue
+      RUBY
+      assert_match(/\(rdbg:batch\) p x\s+=> 1\s+\(rdbg:batch\) quit/, out)
+      assert_not_match(/^after_rescue$/, out)
     end
   end
 end
