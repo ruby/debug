@@ -8,7 +8,7 @@ This debug.rb is the replacement of traditional lib/debug.rb standard library, w
 New debug.rb has several advantages:
 
 * Fast: No performance penalty on non-stepping mode and non-breakpoints.
-* [Remote debugging](#remote-debugging): Support remote debugging natively.
+* [Remote debugging](#attach-mode-for-remote-debugging): Support remote debugging natively.
   * UNIX domain socket (UDS)
   * TCP/IP
   * Integration with rich debugger frontends
@@ -18,6 +18,7 @@ New debug.rb has several advantages:
      | Connection  | UDS, TCP/IP                                                          | UDS, TCP/IP                                                                                 | TCP/IP                                        |
      | Requirement | None                                                                 | [vscode-rdbg](https://marketplace.visualstudio.com/items?itemName=KoichiSasada.vscode-rdbg) | Chrome                                        |
 
+* [Batch mode](#batch-mode-especially-for-ai-agents): Debug with no one at the console, especially for AI agents.
 * Extensible: application can introduce debugging support in several ways:
   * By `rdbg` command
   * By loading libraries with `-r` command line option
@@ -281,7 +282,7 @@ Please refer to [Debugging in Visual Studio Code](https://code.visualstudio.com/
 You can configure the extension in `.vscode/launch.json`.
 Please see the extension page for more details.
 
-## Remote debugging
+## Attach mode for remote debugging
 
 You can use this debugger as a remote debugger.
 For example, it will help in the following situations:
@@ -477,6 +478,72 @@ devtools://devtools/bundled/inspector.html?v8only=true&panel=sources&ws=127.0.0.
 Similar to VSCode, you can use `open chrome` to open the debugger in Chrome.
 
 For more information about how to use Chrome debugging, [see the devtools docs](https://developer.chrome.com/docs/devtools/).
+
+## Batch mode (especially for AI agents)
+
+Batch mode is for running a program with no one at the terminal: in a script, in CI, and especially by an AI agent.
+
+To see values while a program runs, you do not need to add `p` to the code and remove it later.
+Give breakpoints on the `rdbg` command line with `--break` (or `--catch` for an exception), and add `--batch`.
+With `--batch`, the debugger never waits for input, so it does not hang without a TTY.
+`rdbg --help` shows the same in its "Batch mode" section.
+
+### Stop at a breakpoint, run commands there, then quit
+
+`pre:` gives the commands to run at the stop.
+This runs `target.rb`, stops at line 2, runs `info locals` there, then quits the program:
+
+```console
+$ rdbg --batch --break "target.rb:2 pre: info locals" target.rb
+(rdbg:breakpoints) break target.rb:2 pre: info locals
+#0  BP - Line (pending)  /path/to/app/target.rb:2 pre: info locals
+[1, 9] in target.rb
+     1| def add(sum, x)
+=>   2|   sum + x
+     3| end
+...
+Stop by #0  BP - Line  /path/to/app/target.rb:2 (call) pre: info locals
+(rdbg:break) info locals
+%self = main
+sum = 0
+x = 1
+(rdbg:batch) quit
+Really quit? [Y/n] (batch: default)
+```
+
+To stop where an exception is raised, use `--catch`: `rdbg --batch --catch "RuntimeError pre: bt 3" target.rb`.
+
+### Run the program to the end, running commands each time a breakpoint is hit
+
+`log:` prints a message without stopping; `{expr}` in it is replaced with the value of the Ruby expression.
+This runs `target.rb` to its end, printing `sum` and `x` each time line 2 runs:
+
+```console
+$ rdbg --batch --break "target.rb:2 log: sum={sum} x={x}" target.rb
+(rdbg:breakpoints) break target.rb:2 log: sum={sum} x={x}
+#0  BP - Line (pending)  /path/to/app/target.rb:2 log: sum={sum} x={x}
+DEBUGGER (log@/path/to/app/target.rb:2): sum=0 x=1
+DEBUGGER (log@/path/to/app/target.rb:2): sum=1 x=2
+DEBUGGER (log@/path/to/app/target.rb:2): sum=3 x=3
+sum=6
+```
+
+Lines from the debugger start with `DEBUGGER`, so they can be told apart from the program's own output.
+`do:` runs debug commands instead of printing a message, also without stopping: `rdbg --batch --break "target.rb:2 do: bt 2" target.rb`.
+
+### Things to know
+
+* `--break` takes what the [`break` command](#debug-command-on-the-debug-console) takes: `FILE:LINE`, `Class#method` or `Class.method`, followed by `if: <expr>`, `pre: <commands>`, `do: <commands>` or `log: <message>`. Separate several commands with ` ;; `. `--catch` takes what the `catch` command takes.
+* `--break` and `--catch` can be given more than once.
+* A relative `FILE` is looked up from the current directory, then from `$LOAD_PATH`. Line breakpoints need the file: a bare line number is an error.
+* `(pending)` after a breakpoint means its file or method is not loaded yet. The breakpoint takes effect when it is loaded.
+* A breakpoint on the `end` line of a method stops when the method returns, after its last line has run.
+* Exit status: when the debugger quits the program at a stop, it is 0. When the program runs to its end, it is the program's own exit status (1 for an uncaught exception, for example).
+* Where the debugger would wait for a command, `--batch` takes the next `-e` command instead, and quits the program when none is left. Questions (such as `Really quit?`) take their default answers.
+* Without `rdbg` (for example under `bundle exec` or `rake`), give the same options in `RUBY_DEBUG_OPT`, and load `debug` with `ruby -rdebug`, `RUBYOPT=-rdebug` or `require "debug"`:
+  ```shell
+  RUBY_DEBUG_OPT="--batch --break 'target.rb:2 log: x={x}'" ruby -rdebug target.rb
+  ```
 
 ## Configuration
 
