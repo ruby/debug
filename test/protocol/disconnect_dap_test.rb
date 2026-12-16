@@ -130,8 +130,7 @@ module DEBUGGER__
       run_protocol_scenario program, cdp: false do
         send_dap_request 'continue', threadId: 1
         Timeout.timeout(TIMEOUT_SEC) { sleep 0.01 until ticks > 0 }
-        send_dap_request 'disconnect', terminateDebuggee: false, suspendDebuggee: true
-        close_reader
+        disconnect_and_close terminateDebuggee: false, suspendDebuggee: true
 
         sleep 0.3 # for the pause to take effect
         stopped_at = ticks
@@ -141,6 +140,61 @@ module DEBUGGER__
         attach_to_dap_server
         assert_reattached
         find_response :event, 'stopped', 'V<D'
+
+        # The session must have survived the closed socket to resume the program.
+        send_dap_request 'continue', threadId: 1
+        Timeout.timeout(TIMEOUT_SEC) { sleep 0.01 until ticks > stopped_at }
+        suspend_debugee
+        req_terminate_debuggee
+      end
+    end
+
+    def test_disconnect_with_terminateDebuggee_kills_a_running_debuggee
+      program = <<~RUBY
+        1| loop do
+        2|   puts 'tick'
+        3|   sleep 0.05
+        4| end
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'continue', threadId: 1
+        Timeout.timeout(TIMEOUT_SEC) { sleep 0.01 until ticks > 0 }
+        disconnect_and_close terminateDebuggee: true
+      end
+    end
+
+    # A trap handler defers the debugger's pause signal; past the 3 seconds the debugger waits
+    # for it, the disconnect is given up and must not act on the next client's stop.
+    BUSY_IN_TRAP_PROGRAM = <<~RUBY
+      1| trap(:USR2) { puts 'busy'; sleep 4; puts 'busy done' }
+      2| Process.kill(:USR2, $$)
+      3| loop do
+      4|   sleep 0.05
+      5| end
+    RUBY
+
+    def test_a_disconnect_given_up_does_not_terminate_at_the_next_clients_stop
+      assert_disconnect_given_up terminateDebuggee: true
+    end
+
+    def test_a_disconnect_given_up_does_not_suspend_at_the_next_clients_stop
+      assert_disconnect_given_up terminateDebuggee: false, suspendDebuggee: true
+    end
+
+    def assert_disconnect_given_up(**args)
+      omit 'no SIGUSR2' unless Signal.list['USR2']
+      run_protocol_scenario BUSY_IN_TRAP_PROGRAM, cdp: false do
+        send_dap_request 'continue', threadId: 1
+        debuggee_output('busy')
+        disconnect_and_close(**args)
+        debuggee_output('busy done')
+
+        attach_to_dap_server
+        assert_reattached
+        suspend_debugee
+        assert_equal 'pause', find_response(:event, 'stopped', 'V<D').dig(:body, :reason)
+        assert_line_num 4
+
         req_terminate_debuggee
       end
     end
@@ -202,6 +256,14 @@ module DEBUGGER__
         end
         line.chomp
       end
+    end
+
+    # Like VS Code, close as soon as the request is out; the response still arrives.
+    def disconnect_and_close(**args)
+      send_request 'disconnect', **args
+      @sock.close_write
+      assert_equal true, find_crt_dap_response.fetch(:success)
+      close_reader
     end
 
     def ticks
