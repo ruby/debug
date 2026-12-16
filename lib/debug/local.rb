@@ -71,6 +71,8 @@ module DEBUGGER__
     end
 
     def puts str = nil
+      return if @output_closed
+
       case str
       when Array
         str.each{|line|
@@ -85,6 +87,9 @@ module DEBUGGER__
       end
       # Redirected to a file, logpoints must show while the program runs.
       $stdout.flush if $stdout.respond_to?(:flush)
+    rescue Errno::EPIPE
+      # The reader is gone (`rdbg ... | head`): write no more and let the program run on, as v1.11.2 did.
+      @output_closed = true
     end
 
     def readline prompt = '(rdbg)'

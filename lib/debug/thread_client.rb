@@ -1296,7 +1296,8 @@ module DEBUGGER__
         end
       end
 
-    rescue SuspendReplay, SystemExit, Interrupt
+    # EPIPE: the console's reader is gone (`rdbg ... | head`); end quietly as ruby does.
+    rescue SuspendReplay, SystemExit, Interrupt, Errno::EPIPE
       raise
     rescue Exception => e
       STDERR.puts e.cause.inspect

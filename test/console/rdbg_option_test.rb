@@ -324,6 +324,54 @@ module DEBUGGER__
       assert_match(/^all_done$/, out)
     end
 
+    # As `rdbg --batch ... | head -3`: the debugger's output goes into a closed pipe.
+    def test_batch_ends_quietly_when_the_reader_closes_the_pipe
+      Tempfile.create(['batch', '.rb']) do |f|
+        f.write "def foo(x)\n  x + 1\nend\n2000.times { |i| foo(i) }\n"
+        f.close
+        Tempfile.create('batch_err') do |err|
+          r, w = IO.pipe
+          pid = spawn({'RUBY_DEBUG_TEST_UI' => nil}, "#{RDBG_EXECUTABLE} --batch --break '#{f.path}:2 do: p x' -- #{f.path}",
+                      in: File::NULL, out: w, err: err.path)
+          w.close
+          r.gets
+          r.close
+          Timeout.timeout(TIMEOUT_SEC) { Process.wait pid }
+          stderr = File.read(err.path)
+          # Only the program's own EPIPE, which Ruby 2.7 reports as any uncaught exception.
+          assert_not_match(/terminated with exception|^@@@ |DEBUGGER Exception/, stderr)
+          assert_not_match(/EPIPE/, stderr) if RUBY_VERSION >= '3.1'
+        rescue Timeout::Error
+          Process.kill(:KILL, pid)
+          flunk 'rdbg --batch did not end'
+        end
+      end
+    end
+
+    # As `rdbg -e '...' target.rb | head -2`: as in v1.11.2, the program runs on without the console's output.
+    def test_program_runs_on_when_the_reader_closes_the_pipe
+      Tempfile.create(['pipe', '.rb']) do |f|
+        Tempfile.create('pipe_mark') do |mark|
+          f.write "def f(x)\n  x + 1\nend\na = f(1)\nb = f(2)\nFile.write(#{mark.path.dump}, 'finished')\n"
+          f.close
+          Tempfile.create('pipe_err') do |err|
+            r, w = IO.pipe
+            pid = spawn({'RUBY_DEBUG_TEST_UI' => nil}, "#{RDBG_EXECUTABLE} -e 'b 2 ;; c ;; bt ;; c ;; c' #{f.path}",
+                        in: File::NULL, out: w, err: err.path)
+            w.close
+            r.gets
+            r.close
+            Timeout.timeout(TIMEOUT_SEC) { Process.wait pid }
+            assert_equal 'finished', File.read(mark.path)
+            assert_not_match(/terminated with exception|^@@@ |DEBUGGER Exception|EPIPE/, File.read(err.path))
+          rescue Timeout::Error
+            Process.kill(:KILL, pid)
+            flunk 'rdbg did not end'
+          end
+        end
+      end
+    end
+
     def test_batch_without_a_stop_runs_to_the_end
       out = run_batch(<<~RUBY, "--batch -n")
         puts :at_the_end
