@@ -429,6 +429,11 @@ module DEBUGGER__
           @ui.event :replay_position_changed
         else
           enter_subsession
+          if @subsession_stack.size > 1
+            # A stop nested in an evaluation of the enclosing stop's commands; those go on after it.
+            @outer_preset_commands << [@subsession_stack.size, @preset_command]
+            @preset_command = nil
+          end
         end
         output.each{|str| @ui.puts str} unless @ui.ignore_output_on_suspend?
 
@@ -440,11 +445,6 @@ module DEBUGGER__
           hits.each { |hit| hit.delete if hit.deleted? } # see LineBreakpoint#delete_on_hit
           # The commands of this stop, not of another thread's stop that is still waiting.
           if hits.any?(&:command)
-            if @subsession_stack.size > 1
-              # A stop nested in an evaluation of the enclosing stop's commands; those go on after it.
-              @outer_preset_commands << [@subsession_stack.size, @preset_command]
-              @preset_command = nil
-            end
             auto_continue = hits.all? { |hit| hit.command && hit.command[2] }
             hits.each { |hit| hit.prepare_suspend(auto_continue: auto_continue) }
           end
