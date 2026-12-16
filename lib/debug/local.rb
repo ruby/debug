@@ -54,6 +54,12 @@ module DEBUGGER__
     end
 
     def ask prompt
+      # Nobody to answer in batch mode: take the default, and say so.
+      if CONFIG[:batch]
+        puts "#{prompt}(batch: default)"
+        return ''
+      end
+
       setup_interrupt do
         print prompt
         ($stdin.gets || '').strip
@@ -81,6 +87,14 @@ module DEBUGGER__
     end
 
     def readline prompt = '(rdbg)'
+      # Batch mode reads no input: it takes the -e commands, then quits, as gdb --batch does.
+      if CONFIG[:batch]
+        @batch_commands ||= (CONFIG[:commands] || '').split(';;').flat_map(&:lines).map(&:strip).reject(&:empty?)
+        cmd = @batch_commands.shift || 'quit'
+        puts "(rdbg:batch) #{cmd}"
+        return cmd
+      end
+
       setup_interrupt do
         (@console.readline(prompt) || 'quit').strip
       end

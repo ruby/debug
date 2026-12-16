@@ -2507,7 +2507,8 @@ module DEBUGGER__
     end
 
     # given debug commands
-    if CONFIG[:commands]
+    # In batch mode the console gives them where it would read input.
+    if CONFIG[:commands] && !CONFIG[:batch]
       cmds = CONFIG[:commands].split(';;')
       ::DEBUGGER__::SESSION.add_preset_commands "commands", cmds, kick: false, continue: false
     end
