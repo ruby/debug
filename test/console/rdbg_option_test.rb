@@ -424,9 +424,13 @@ module DEBUGGER__
       assert_not_match(/^ran$/, out)
     end
 
-    def test_batch_with_open_is_an_error
-      out = run_rdbg_to_fail("-O --batch -- -e 'p 1'")
-      assert_match(/-O \(--open\) does not use --batch/, out)
+    BATCH_IGNORED = /^DEBUGGER: batch mode is ignored with a remote console$/
+
+    # Batch mode stands in for the local console's input; a remote client reads the commands.
+    def test_batch_with_open_warns_and_runs
+      out = run_rdbg_to_end("-O --batch -e c -- -e 'p :ran'", success: true)
+      assert_equal 1, out.scan(BATCH_IGNORED).size, out
+      assert_match(/^:ran$/, out)
     end
 
     def test_break_with_attach_is_an_error
@@ -434,12 +438,27 @@ module DEBUGGER__
       assert_match(/-A \(--attach\) does not use --break, --catch, --batch/, out)
     end
 
-    # The environment is no option given to this rdbg: -O and -A ignore RUBY_DEBUG_BATCH.
+    # The -e commands still run: `c` lets the program run with no client attached.
     def test_open_ignores_batch_in_the_environment
       %w[1 0].each do |value|
-        out = run_rdbg_to_end("-O -n -- -e 'p ENV[%(RUBY_DEBUG_BATCH)]'", env: {'RUBY_DEBUG_BATCH' => value}, success: true)
+        out = run_rdbg_to_end("-O -e c -- -e 'p :ran'", env: {'RUBY_DEBUG_BATCH' => value}, success: true)
         assert_not_match(/does not use/, out)
-        assert_match(/^nil$/, out, "RUBY_DEBUG_BATCH=#{value}")
+        assert_equal (value == '1' ? 1 : 0), out.scan(BATCH_IGNORED).size, out
+        assert_match(/^:ran$/, out, "RUBY_DEBUG_BATCH=#{value}")
+      end
+    end
+
+    def test_require_debug_open_ignores_batch_in_the_environment
+      env = {'RUBY_DEBUG_TEST_UI' => nil, 'RUBY_DEBUG_BATCH' => '1', 'RUBY_DEBUG_COMMANDS' => 'c'}
+      lib = File.expand_path('../../lib', __dir__)
+      IO.popen(env, [RUBY, '-I', lib, '-r', 'debug/open', '-e', 'p :ran'], err: [:child, :out]) do |io|
+        out = Timeout.timeout(TIMEOUT_SEC) { io.read }
+        io.close
+        assert_equal 1, out.scan(BATCH_IGNORED).size, out
+        assert_match(/^:ran$/, out)
+      rescue Timeout::Error
+        Process.kill(:KILL, io.pid)
+        flunk "ruby -r debug/open did not end"
       end
     end
 

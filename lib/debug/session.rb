@@ -2541,6 +2541,7 @@ module DEBUGGER__
 
   def self.open_tcp host: nil, port:, nonstop: false, **kw
     CONFIG.set_config(**kw)
+    ignore_batch_with_remote_console
     require_relative 'server'
 
     if defined? SESSION
@@ -2554,6 +2555,7 @@ module DEBUGGER__
 
   def self.open_unix sock_path: nil, sock_dir: nil, nonstop: false, **kw
     CONFIG.set_config(**kw)
+    ignore_batch_with_remote_console
     require_relative 'server'
 
     if defined? SESSION
@@ -2566,6 +2568,15 @@ module DEBUGGER__
   end
 
   # boot utilities
+
+  # Batch mode stands in for the local console's input; a remote client reads the commands.
+  def self.ignore_batch_with_remote_console
+    return unless CONFIG[:batch]
+
+    warn 'batch mode is ignored with a remote console'
+    CONFIG[:batch] = false
+  end
+
 
   def self.setup_initial_suspend
     # --break and --catch say where to stop, as gdb's -ex 'break ...' -ex run.

@@ -409,7 +409,7 @@ module DEBUGGER__
         o.separator 'Batch mode:'
         o.on('--batch', 'Read no input from the console. Each time the debugger waits for a command,',
                         'it takes the next -e command instead; when no -e command is left, it quits the program.',
-                        'Questions take their default answers.') do
+                        'Questions take their default answers. Ignored, with a warning, with a remote console (-O).') do
           config[:batch] = '1'
           # Not a configuration: tells rdbg that --batch, not RUBY_DEBUG_BATCH, asked for it.
           config[:batch_option] = true

@@ -541,6 +541,7 @@ Lines from the debugger start with `DEBUGGER`, so they can be told apart from th
 * A breakpoint on the `end` line of a method stops when the method returns, after its last line has run.
 * Exit status: when the debugger quits the program at a stop, the program exits as with `exit`, so the status is what its at-exit handlers make of it: 0 for a plain script, but 1 for a minitest test file, for example. When the program runs to its end, it is the program's own exit status (1 for an uncaught exception, for example).
 * Where the debugger would wait for a command, `--batch` takes the next `-e` command instead, and quits the program when none is left. Questions (such as `Really quit?`) take their default answers.
+* Batch mode is for the local console. With a remote console (`rdbg -O`, `require "debug/open"` or `RUBY_DEBUG_OPEN`), `--batch` and `RUBY_DEBUG_BATCH` are ignored with a warning, and the `-e` commands run as without them.
 * Without `rdbg`, give the same options in `RUBY_DEBUG_OPT` to a program that loads `debug` (with `ruby -rdebug`, or `require "debug"` in the program or its test helper):
   ```shell
   RUBY_DEBUG_OPT="--batch --break 'target.rb:2 log: x={x}'" ruby -rdebug target.rb
@@ -1069,7 +1070,7 @@ Attach mode:
 Batch mode:
         --batch                      Read no input from the console. Each time the debugger waits for a command,
                                      it takes the next -e command instead; when no -e command is left, it quits the program.
-                                     Questions take their default answers.
+                                     Questions take their default answers. Ignored, with a warning, with a remote console (-O).
 
   Batch mode runs Ruby program with no one at the debug console (e.g. in a script or for an AI agent).
 
