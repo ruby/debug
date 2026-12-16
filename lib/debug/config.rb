@@ -304,19 +304,13 @@ module DEBUGGER__
         end
         o.on('--break=BREAKPOINT', 'Set a breakpoint at start, and run to it without stopping at the beginning.',
                                    'BREAKPOINT is what `break` takes (e.g. "foo.rb:10 log: x={x}").',
-                                   'Can be given more than once, also without rdbg:',
-                                   %q(  RUBY_DEBUG_OPT="--break 'foo.rb:10 log: x={x}'" ruby -rdebug/start foo.rb)) do |bp|
+                                   'Can be given more than once.') do |bp|
           # Not in CONFIG_SET: rdbg passes it on in RUBY_DEBUG_OPT, which needs no separator.
           (config[:breakpoints] ||= []) << ['break', bp]
         end
         o.on('--catch=EXCEPTION', 'Stop when EXCEPTION is raised; set at start and run to it, like --break.',
                                   'EXCEPTION is what `catch` takes (e.g. "RuntimeError do: bt 5").') do |ex|
           (config[:breakpoints] ||= []) << ['catch', ex]
-        end
-        o.on('--batch', 'Read no input. Where the debugger would read a command, take the -e commands',
-                        'in turn, then quit (as gdb --batch). Questions take their default answers.',
-                        %q(  rdbg --batch --catch RuntimeError -e 'p x ;; bt' foo.rb)) do
-          config[:batch] = '1'
         end
         o.on('--no-rc', 'Ignore ~/.rdbgrc') do
           config[:no_rc] = true
@@ -409,6 +403,35 @@ module DEBUGGER__
         o.separator "  '#{rdbg} -A path'      tries to connect via UNIX domain socket with given path name."
         o.separator "  '#{rdbg} -A port'      tries to connect to localhost:port via TCP/IP."
         o.separator "  '#{rdbg} -A host port' tries to connect to host:port via TCP/IP."
+
+        o.separator ''
+        o.separator 'Batch mode:'
+        o.on('--batch', 'Read no input from the console. Each time the debugger waits for a command,',
+                        'it takes the next -e command instead; when no -e command is left, it quits the program.',
+                        'Questions take their default answers.') do
+          config[:batch] = '1'
+        end
+
+        o.separator ''
+        o.separator '  Batch mode runs Ruby program with no one at the debug console (e.g. in a script or for an AI agent).'
+        o.separator ''
+        o.separator '  Stop at a breakpoint, run commands there, then quit the program:'
+        o.separator ''
+        o.separator "  '#{rdbg} --batch --break \"target.rb:2 pre: info locals\" target.rb'"
+        o.separator "      runs target.rb, stops at line 2, runs `info locals` there, then quits the program."
+        o.separator "  '#{rdbg} --batch --catch \"RuntimeError pre: bt 3\" target.rb'"
+        o.separator "      runs target.rb, stops where RuntimeError is raised, runs `bt 3` there, then quits the program."
+        o.separator ''
+        o.separator '  Run the program to the end, running commands each time a breakpoint is hit:'
+        o.separator ''
+        o.separator "  '#{rdbg} --batch --break \"target.rb:2 log: x={x}\" target.rb'"
+        o.separator "      runs target.rb to its end, printing x each time line 2 runs."
+        o.separator "  '#{rdbg} --batch --break \"target.rb:2 do: bt 2\" target.rb'"
+        o.separator "      runs target.rb to its end, running `bt 2` each time line 2 runs."
+        o.separator ''
+        o.separator '  Without rdbg (e.g. under `bundle exec` or `rake`), give the same options in RUBY_DEBUG_OPT:'
+        o.separator ''
+        o.separator %q(  RUBY_DEBUG_OPT="--batch --break 'target.rb:2 pre: info locals'" ruby -rdebug target.rb)
 
         o.separator ''
         o.separator 'Other options:'
