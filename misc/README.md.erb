@@ -551,6 +551,10 @@ Lines from the debugger start with `DEBUGGER`, so they can be told apart from th
   bundle exec rdbg --batch --break 'lib/foo.rb:10 log: x={x}' -- -Ilib -Itest test/foo_test.rb
   ```
   If the tests load `debug` themselves, `RUBY_DEBUG_OPT` with `bundle exec rake test` also works.
+* In a Rails app, `bin/rails test` runs the tests in its own process (and in workers forked from it), so give it to `rdbg`:
+  ```shell
+  bundle exec rdbg --batch --break 'app/models/foo.rb:10 log: x={x}' -- bin/rails test test/models/foo_test.rb
+  ```
 
 ## Configuration
 
