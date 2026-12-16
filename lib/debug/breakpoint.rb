@@ -729,7 +729,7 @@ module DEBUGGER__
       super(cond, command, path, do_enable: false, owner: owner, hit_condition: hit_condition)
     end
 
-    # {[owner, name] => [bp, ...]}; each list is replaced, not changed, so a hook can read it without the lock.
+    # {method definition => [bp, ...]}; each list is replaced, not changed, so a hook can read it without the lock.
     ENABLED = {}
     ENABLED_LOCK = Mutex.new
 
@@ -821,7 +821,8 @@ module DEBUGGER__
         end
 
         unless @method_id
-          @method_id = [@method.owner, @method.name].freeze
+          # Taken from the owner so a subclass's or an instance's breakpoint meets its parent's; a redefinition gets a new key.
+          @method_id = @method.owner.instance_method(@method.name)
           ENABLED_LOCK.synchronize { ENABLED[@method_id] = [*ENABLED[@method_id], self] }
         end
 
