@@ -8,6 +8,43 @@
   then. A thread killed meanwhile gets a prompt whose commands nobody reads,
   and a child forked right after a stop ends can inherit a stop of a thread
   it does not have. Both look rare; not reproduced.
+* A thread switch made inside a nested stop (`thread N` while an evaluation
+  is stopped at a breakpoint, then `c`) is not tested.
+* A pending method breakpoint on a class made with `Child = Class.new(Base)`
+  never resolves when the method is inherited: no `method_added` and no
+  class body end happen for `Child`. `Module#const_added` (Ruby 3.2+) would
+  fire, but also for `class W < Base` before its body, so the breakpoint would
+  bind to `Base#run` before W defines its own `run`; that needs re-binding on
+  `method_added`. Not a regression (v1.11.2 is the same).
+* A pending method breakpoint whose class ends in a signal handler is
+  resolved by the session thread after the handler, so a call from the same
+  handler right after the class body is not caught.
+* On Ruby 2.7 a line breakpoint hit inside an evaluation (DAP `evaluate` or
+  console `p`) does not stop: there is no `TracePoint.allow_reentry`.
+* `b N` on a line that ends one multi-line block and starts another
+  (`}.select { ... }`) also stops at the first block's return, once per
+  iteration: every iseq on the line is hooked.
+* Stepping over a line with a conditional breakpoint whose condition is
+  false evaluates the condition at each pass: `n` over a loop of 200k
+  iterations takes about 4.5 s (1.9 s on v1.11.2, where the step was lost).
+* A one-shot line breakpoint hit by a debugger thread is marked deleted
+  without releasing its hook. No realistic trigger found.
+* A stale `debug.so` (built from an older checkout) is not detected, though
+  `session.rb` needs the newer `ISeq#same_iseq?`. Only a development
+  checkout can have one.
+* Two threads that stop during one evaluation are not both served in
+  order. v1.11.2 is the same.
+* After a nested stop on the same thread ends, the frames shown at the
+  outer stop can be the nested stop's. v1.11.2 is the same.
+* A conditional breakpoint on a one-line block's line is also checked on
+  the line itself, outside the block, where the block's variables do not
+  exist, so the condition prints `[EVAL ERROR]` there.
+* `try_pending_method_breakpoints` may deadlock with a constant being
+  autoloaded by another thread. Found by reading; not reproduced.
+* At a stop in a signal handler (Ctrl-C, `rdbg -A`), the first `p` prints
+  `ThreadError ... rescued during inspection`: `pp` loads `io/console`
+  on first use, and a file cannot be loaded in a trap handler. v1.11.2 is
+  the same.
 
 ## UI
 
@@ -16,18 +53,93 @@
 * Interactive breakpoint setting
 * Interactive record & play debugging
 * irb integration
+* With stdin and stdout not a tty (a pipe and a file), the console still
+  writes Reline's prompt escape codes (`ESC[?25l`, `ESC[1G`, colored
+  input echo). `--batch` avoids them, as it reads no input.
+* `RUBY_DEBUG_NO_COLOR` (and a non-tty console dropping colors) is global, so
+  it also affects a remote client's output in the same process.
 
 ## Debug command
 
 * Watch points
     * Lightweight watchpoints for instance variables with Ruby 3.3 features (TP:ivar_set)
 * Alias
+* The breakpoint command splits on `if:`, `do:`, `pre:` and `log:` even
+  inside a string of its expression (`log: {format("%s", "if: x")}`).
+  Parsing the expression properly would fix it.
+* For the same reason, a keyword argument named `log:` followed by a space
+  in a condition is read as the `log:` option: `b 3 if: ready? 1, log: true`
+  gets the condition `ready? 1,` (a SyntaxError at each hit), and with
+  `do:` or `pre:` the command is refused ("log: can not be used with do:
+  or pre:"). `log:true` without a space works. Kept as is for 1.12.0.
+* `-e` splits its commands on `;;`, so a breakpoint command with
+  `do: a ;; b` cannot be given with `-e`. `--break` takes it as is.
+* A `c` in `-x` or an rc file does not run the program: these commands
+  run at startup, before the program starts, and `c` only ends that
+  stop. The commands after it run at the next stop (the first line,
+  unless `-n`, `--break` or `--catch` is given).
+* A breakpoint whose place is never found (a line past the end of a file
+  not loaded yet, a method never defined) shows only as `(pending)` in
+  `info breakpoints`. (A file that does not exist is not pending: `--break`
+  and `b` drop it with "No such file or directory".) Listing them when the
+  program ends was tried and dropped before 1.12.0: with many breakpoints
+  the list is noise, and a parent process cannot know whether a forked
+  child found the place.
+* `--stop-at-load` is ignored with `--break` and `--catch`.
+* A malformed `--break` (no line, an unknown keyword) gives a message that
+  does not say which option is wrong.
+* `rdbg -c -- bundle exec rake test` fails with `NoMethodError` for
+  `DEBUGGER__.start` in `start.rb` when the Gemfile gives debug with
+  `path:`: Bundler evaluates the gemspec, which requires
+  `lib/debug/version`, so `DEBUGGER__` is defined although `session.rb`
+  skipped loading under `bundle exec`. Not with the released gem.
+* `RUBY_DEBUG_COMMANDS='p 1;; p 2'` with `-e 'p 3'` runs `p 2p 3`: the two
+  are joined without a separator (`config.rb`). v1.11.2 is the same.
 
 ## Debug port
 
 * Debug port for monitoring
 * Track remaining DAP lifecycle, evaluation, and capability decisions in
   [the Phase 1 conformance notes](dap-conformance.md#phase-1-follow-up-decisions).
+* The first DAP client sometimes (about 3 in 30 runs) receives a console
+  protocol line before the greeting reply: the session thread writes to the
+  socket while the greeting is checked, without a lock. v1.11.2 is the
+  same.
+* A `disconnect` request sent while an evaluation runs is lost. v1.11.2 is
+  the same.
+* During a nested stop (a stop served while an evaluation runs), a
+  `stackTrace` request for another thread gets `success: false` with
+  `"Failed"`. v1.11.2 is the same.
+* Every DAP session (also one whose greeting is rejected, `pathFormat:
+  "uri"`) leaves the DAP methods installed on the server (`extend(UI_DAP)`
+  in `server.rb` is permanent), so the next `rdbg -A` gets DAP framing.
+  v1.11.2 is the same.
+* A forked child's exit sends `terminated` on the DAP connection it shares
+  with the parent, while the parent runs on. v1.11.2 is the same.
+* Malformed `stackTrace` arguments (`startFrame: "a"`) drop the
+  connection. The `setExceptionBreakpoints` result messages are
+  `bp.inspect` or `"nil"`.
+* An exception whose `message` is missing or raises, under the DAP `any`
+  filter, with a class whose `name`, `inspect` and `to_s` all raise, ends
+  the program with "exception reentered". v1.11.2 is the same.
+* DAP `evaluate` results (`@evaluation_variables`) are kept for the life of
+  the process and across reconnects: a new client can expand an old
+  client's reference, and the objects are never freed.
+* `loadedSources` gives only debuggee paths, which a client on another host
+  cannot open; the `loadedSource` event sends the remote path while the
+  response maps it with `localfsMap`.
+* Pending line breakpoints that move to the same line on load (a blank
+  line 2 and line 3): the second gets `changed` with `verified: false` and
+  no message.
+* `method_added` sends a DAP event from a debuggee thread while holding the
+  line-breakpoint lock; a client that stops reading blocks `setBreakpoints`.
+* With `-O` and no client, logpoint output piles up in `@unsent_messages`.
+* `next` on a worker thread that spends its time in `sleep` was seen to
+  give no `stopped` event (7 of 8 runs); cause not found.
+* A DAP client that drops its socket without `disconnect` loses its
+  breakpoints, so the debuggee runs on instead of waiting at the next hit
+  as v1.11.2 did (commit "Remove a DAP client's breakpoints however it
+  disconnects"). Kept on purpose; reconsider if users complain.
 
 ## Tests
 
@@ -41,3 +153,11 @@
 * Selecting protocol tests with `-n` or `-t`
   (`ruby -Ilib -Itest test/protocol/threads_test.rb -t SomeTest`) prints
   nothing and exits 0, while running the whole file works.
+* Ruby 2.7: `DAPLogpointTest#test_method_breakpoint_log_from_the_debug_console`
+  fails about 1 in 3 runs, on master as well. It also failed once on
+  Ruby 3.1.
+* Console tests leave `RUBY_DEBUG_TEST_UI`, `RUBY_DEBUG_NO_COLOR` and
+  `RUBY_DEBUG_NO_RELINE` set (`ConsoleTestCase#prepare_test_environment`
+  sets them in `ENV`), so a test that spawns rdbg itself sees
+  `INTERNAL_INFO` lines depending on the test order. `BatchOptionTest` clears
+  `RUBY_DEBUG_TEST_UI` for this.
