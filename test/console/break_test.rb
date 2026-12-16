@@ -466,12 +466,8 @@ module DEBUGGER__
         type 'b Integer#div'
         type 'continue'
 
-        if RUBY_VERSION.to_f >= 3.0
-          assert_line_text('Integer#div at')
-        else
-          # it doesn't show any source before Ruby 3.0
-          assert_line_text('<main>')
-        end
+        # A C method has no place to show.
+        assert_line_text(/Stop by #0  BP - Method  Integer#div\r?$/)
 
         type 'quit'
         type 'y'
@@ -483,12 +479,8 @@ module DEBUGGER__
         type 'b Integer#times'
         type 'continue'
 
-        if RUBY_VERSION.to_f >= 3.0
-          assert_line_text('Integer#times at')
-        else
-          # it doesn't show any source before Ruby 3.0
-          assert_line_text('<main>')
-        end
+        # A C method before Ruby 3.3, in <internal:numeric> since.
+        assert_line_text(/Stop by #0  BP - Method  Integer#times/)
 
         type 'quit'
         type 'y'

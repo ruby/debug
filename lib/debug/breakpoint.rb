@@ -874,10 +874,16 @@ module DEBUGGER__
       @sig_klass_name.delete_prefix('::') == name
     end
 
+    # The method's place, not that of the wrapper set for a C method or an attr_reader.
+    def source_location
+      m = @override_method ? @method&.super_method : @method
+      m&.source_location
+    end
+
     def to_s
       if @method
-        loc = @method.source_location || []
-        "#{generate_label("Method")} #{sig} at #{loc.join(':')}"
+        loc = source_location
+        "#{generate_label("Method")} #{sig}#{" at #{loc.join(':')}" if loc}"
       else
         "#{generate_label("Method (pending)")} #{sig}"
       end + super

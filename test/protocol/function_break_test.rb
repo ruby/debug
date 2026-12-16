@@ -153,6 +153,29 @@ module DEBUGGER__
       end
     end
 
+    # The debugger wraps such a method; the wrapper's place is not the method's.
+    def test_function_breakpoints_on_a_c_method_and_an_attr_reader
+      program = <<~RUBY
+         1| class Foo
+         2|   attr_reader :v
+         3| end
+         4| x = 0
+         5| 'a'.upcase
+         6| Foo.new.v
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        req_add_breakpoint 4
+        req_continue
+
+        up, v = set_function_breakpoints({name: 'String#upcase'}, {name: 'Foo#v'})
+        assert_equal [true, nil, nil], [up.fetch(:verified), up[:source], up[:line]], up.inspect
+        assert_equal [true, 2], [v.fetch(:verified), v[:line]], v.inspect
+        assert_equal File.realpath(temp_file_path), File.realpath(v.dig(:source, :path))
+
+        req_terminate_debuggee
+      end
+    end
+
     private
 
     def set_function_breakpoints(*breakpoints)

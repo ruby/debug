@@ -2454,7 +2454,7 @@ module DEBUGGER__
         puts "\nStop by #{args.first}"
       when :logpoint_output
         bp, text = args
-        path, line = bp.is_a?(LineBreakpoint) ? [bp.path, bp.line] : bp.method&.source_location
+        path, line = bp.is_a?(LineBreakpoint) ? [bp.path, bp.line] : bp.source_location
         where = path ? "@#{FrameInfo.pretty_path(path)}:#{line}" : ''
         puts "DEBUGGER (log#{where}): #{text}"
       end
