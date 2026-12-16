@@ -1593,7 +1593,12 @@ module DEBUGGER__
       # The split keeps each keyword at an odd index.
       arg.split(BREAK_KEYWORD, -1).each_with_index{|s, i|
         if i.odd?
-          mode = s[0..-2].to_sym
+          if s == 'log:' && (mode == :do || mode == :pre)
+            # v1.11.2 had no log:, so there it is part of the command.
+            expr[mode] << s
+          else
+            mode = s[0..-2].to_sym
+          end
         elsif mode == :log
           # a log message keeps its spaces
           expr[:log] << s.strip
