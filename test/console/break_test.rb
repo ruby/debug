@@ -1072,7 +1072,7 @@ module DEBUGGER__
           type "b #{extra_file.path}:2 log: lib i={i}"
           type 'b 9'
           type 'c'
-          assert_line_text(/lib i=0\s+lib i=1\s+lib i=2/)
+          assert_line_text(/\): lib i=0\s+DEBUGGER \(log@\S+:2\): lib i=1\s+DEBUGGER \(log@\S+:2\): lib i=2/)
           type 'c'
         end
       end
@@ -1084,7 +1084,7 @@ module DEBUGGER__
           type 'b 3 log: main i={i}'
           type 'b 9'
           type 'c'
-          assert_line_text(/main i=0\s+main i=1\s+main i=2/)
+          assert_line_text(/\): main i=0\s+DEBUGGER \(log@\S+:3\): main i=1\s+DEBUGGER \(log@\S+:3\): main i=2/)
           type 'c'
         end
       end

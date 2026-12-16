@@ -23,7 +23,7 @@ module DEBUGGER__
         assert_line_text(/BP - Line .* if: n > 0 log: n =  \{n\}, \{n\.inspect\.size\}  x/)
         type 'break 8'
         type 'c'
-        assert_line_text([/n =  1, 1  x\r?\n/, /n =  2, 1  x\r?\n/])
+        assert_line_text([/DEBUGGER \(log@\S+:2\): n =  1, 1  x\r?\n/, /DEBUGGER \(log@\S+:2\): n =  2, 1  x\r?\n/])
         assert_no_line_text(/n =  0/)
         assert_line_num 8
         type 'c'
@@ -36,7 +36,8 @@ module DEBUGGER__
         assert_line_text(/BP - Method \(pending\)  Object#foo log: foo\(\{n\}\)/)
         type 'break 8'
         type 'c'
-        assert_line_text([/foo\(0\)\r?\n/, /foo\(1\)\r?\n/, /foo\(2\)\r?\n/])
+        # A method breakpoint's place is where the method is defined.
+        assert_line_text([/DEBUGGER \(log@\S+:1\): foo\(0\)\r?\n/, /foo\(1\)\r?\n/, /foo\(2\)\r?\n/])
         assert_line_num 8
         type 'c'
       end

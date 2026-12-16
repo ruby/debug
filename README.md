@@ -642,6 +642,7 @@ The `<…>` notation means the argument.
   * break if the path matches to `<path>`. `<path>` can be a regexp with `/regexp/`.
 * `b[reak] ... log: <message>`
   * print `<message>` and continue without stopping. Each `{expr}` in `<message>` is replaced by its value.
+  * The console shows it as `DEBUGGER (log@<file>:<line>): <message>`, with where the method is defined for a method.
   * Only for a line or a method, and not with `do:` or `pre:`.
 * `b[reak] if: <expr>`
   * break if: `<expr>` is true at any lines.

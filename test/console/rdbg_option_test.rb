@@ -198,7 +198,7 @@ module DEBUGGER__
 
       def test_break_option_sets_breakpoints_without_stopping_at_start
         run_rdbg(program, options: "--nonstop --break 'Object#add log: i={i}' --catch RuntimeError") do
-          assert_line_text(/i=0\s+i=1\s+i=2/)
+          assert_line_text([/DEBUGGER \(log@\S+:1\): i=0\r?\n/, /i=1\r?\n/, /i=2\r?\n/])
           assert_line_text(/Stop by #1  BP - Catch  "RuntimeError"/)
           type 'kill!'
         end
