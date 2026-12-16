@@ -104,6 +104,38 @@ module DEBUGGER__
       end
     end
 
+    # The reader thread must not call methods the program can override.
+    def test_function_breakpoints_in_modules_overriding_constant_lookup
+      program = <<~RUBY
+         1| module A
+         2|   class In; def m; :a; end; end
+         3|   def self.const_defined?(*); raise 'user const_defined?'; end
+         4| end
+         5| module B
+         6|   class In; def m; :b; end; end
+         7|   def self.autoload?(*); raise 'user autoload?'; end
+         8| end
+         9| module C
+        10|   class In; def m; :c; end; end
+        11|   def self.const_get(*); raise 'user const_get'; end
+        12| end
+        13| x = 0
+        14| [A, B, C].each { |mod| mod::In.new.m }
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        req_add_breakpoint 13
+        req_continue
+
+        bps = set_function_breakpoints({name: 'A::In#m'}, {name: 'B::In#m'}, {name: 'C::In#m'})
+        [2, 6, 10].zip(bps).each do |line, bp|
+          assert_equal [true, line], [bp.fetch(:verified), bp[:line]], bp.inspect
+          assert_stop req_continue, line: line, ids: [bp.fetch(:id)]
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
     def test_console_and_dap_breakpoints_on_one_method_stop_once
       run_protocol_scenario PROGRAM, cdp: false do
         req_add_breakpoint 10
@@ -189,6 +221,45 @@ module DEBUGGER__
           assert_equal 4, frames.first.fetch(:line)
           assert_eval_result 'watch', 'n', {type: 'Integer', value: '3'}, 0
 
+          req_terminate_debuggee
+        end
+      end
+    end
+  end
+
+  class DAPFunctionBreakpointAutoloadTest < ProtocolTestCase
+    include DAPPendingFunctionBreakpointHelper
+    def program(path)
+      <<~RUBY
+        1| autoload :LazyTarget, #{path.dump}
+        2| LazyTarget.new.call
+        3| a = 1
+      RUBY
+    end
+
+    def extra_file
+      <<~RUBY
+        binding.break
+        class LazyTarget
+          def call
+            :called
+          end
+        end
+      RUBY
+    end
+
+    # Resolving LazyTarget would wait for the stopped thread that is autoloading it.
+    def test_breakpoint_on_a_class_being_autoloaded_stays_pending
+      with_extra_tempfile do |extra|
+        run_protocol_scenario program(extra.path), cdp: false do
+          req_continue
+          response = send_dap_request 'setFunctionBreakpoints', breakpoints: [{name: 'LazyTarget#call'}]
+          bp, = response.dig(:body, :breakpoints)
+          assert_equal false, bp.fetch(:verified)
+          assert_match(/LazyTarget#call is not defined yet/, bp.fetch(:message))
+
+          stop = continue_after_enabled(bp, line: 3)
+          assert_equal [bp.fetch(:id)], stop.dig(:body, :hitBreakpointIds)
           req_terminate_debuggee
         end
       end
