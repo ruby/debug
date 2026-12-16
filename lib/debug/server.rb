@@ -14,6 +14,8 @@ module DEBUGGER__
       @client_addr = nil
       @q_msg = nil
       @q_ans = nil
+      @after_disconnect = nil
+      @trap_pending = false
       @unsent_messages = []
       @width = 80
       @repl = true
@@ -49,6 +51,8 @@ module DEBUGGER__
 
         accept do |server, already_connected: false|
           DEBUGGER__.warn "Connected."
+          # What the previous client left for a stop that never came is not this client's.
+          @after_disconnect = nil
           greeting_done = false
           @need_pause_at_first = true
 
@@ -271,6 +275,7 @@ module DEBUGGER__
     def setup_interrupt
       prev_handler = trap(TRAP_SIGNAL) do
         # $stderr.puts "trapped SIGINT"
+        @trap_pending = false
         ThreadClient.current.on_trap TRAP_SIGNAL
 
         case prev_handler
@@ -286,7 +291,13 @@ module DEBUGGER__
       end
       yield
     ensure
+      # A pause sent just before the client left is lost if it reaches the restored handler.
+      deadline = Time.now + 3
+      sleep 0.01 while @trap_pending && Time.now < deadline
       trap(TRAP_SIGNAL, prev_handler)
+      # Given up: no stop is coming to take it, and the next client's stop must not.
+      @after_disconnect = nil if @trap_pending
+      @trap_pending = false
     end
 
     attr_reader :reader_thread
@@ -357,6 +368,14 @@ module DEBUGGER__
     def readline prompt
       prev_q = nil
       input = nil
+
+      # Left by a disconnect while running: the client's queue may be gone already.
+      if cmd = @after_disconnect
+        @after_disconnect = nil
+        return cmd unless KEEP_SUSPENDED.equal?(cmd)
+        prev_q = @q_msg
+      end
+
       loop do
         input = sock(skip: CONFIG[:skip_bp]) do |s|
           next unless s
@@ -387,6 +406,7 @@ module DEBUGGER__
 
     def pause
       # $stderr.puts "DEBUG: pause request"
+      @trap_pending = true
       Process.kill(TRAP_SIGNAL, Process.pid)
     end
 

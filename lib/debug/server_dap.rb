@@ -245,8 +245,10 @@ module DEBUGGER__
         end
         show_protocol '<', str
       end
-    rescue Errno::EPIPE => e
+    rescue Errno::EPIPE, Errno::ECONNRESET => e
       $stderr.puts "#{e.inspect} rescued during sending message"
+    rescue IOError
+      # The reader closed the socket when the client went away.
     end
 
     def send_response req, success: true, message: nil, **kw
@@ -496,11 +498,10 @@ module DEBUGGER__
           end
         else
           if terminate
-            @q_msg << 'kill!'
+            @after_disconnect = 'kill!'
             pause
           elsif suspend
-            # A stop that reads this connection's queue finds the marker.
-            @q_msg << UI_ServerBase::KEEP_SUSPENDED
+            @after_disconnect = UI_ServerBase::KEEP_SUSPENDED
             pause
           end
         end
