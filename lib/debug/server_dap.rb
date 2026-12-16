@@ -867,6 +867,11 @@ module DEBUGGER__
         send_event 'stopped', reason: 'step',
                               threadId: tid,
                               allThreadsStopped: true
+      when :stop_resumed
+        tid, = *args
+        send_event 'stopped', reason: 'pause',
+                              threadId: tid,
+                              allThreadsStopped: true
       end
     end
   end
@@ -1064,7 +1069,7 @@ module DEBUGGER__
           end
           @tc = tc
         end
-        request_tc_with_restarted_threads [:dap, :evaluate, req, fid, arguments['expression'], arguments['context']]
+        request_evaluation [:dap, :evaluate, req, fid, arguments['expression'], arguments['context']]
       when 'source'
         ref = req.dig('arguments', 'sourceReference')
         if src = @src_map[ref]
@@ -1430,7 +1435,9 @@ module DEBUGGER__
           message = 'Error: Can not evaluate on this frame'
         end
 
-        event! :protocol_result, :evaluate, req, message: message, tid: self.id, **evaluate_result(result)
+        evaluated = evaluate_result(result)
+        SESSION.evaluation_finished self
+        event! :protocol_result, :evaluate, req, message: message, tid: self.id, **evaluated
 
       when :completions
         fid, text, cursor_offset = args

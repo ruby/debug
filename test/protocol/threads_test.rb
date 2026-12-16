@@ -255,6 +255,131 @@ module DEBUGGER__
     end
   end
 
+  class DAPStopInEvaluationTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+       1| def work
+       2|   :worked
+       3| end
+       4| a = 4
+       5| puts 'main ran'
+    RUBY
+
+    # The evaluation waits for the worker, so the worker's stop cannot wait until the evaluation ends.
+    def test_a_stop_during_an_evaluation_is_served_in_it
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 4
+        main = req_continue.dig(:body, :threadId)
+        req_add_breakpoint 2
+
+        send_request 'evaluate', expression: 'Thread.new { work }.value', context: 'repl'
+        evaluate_seq = @seq
+        stopped = find_response :event, 'stopped', 'V<D'
+        worker = stopped.dig(:body, :threadId)
+        assert_not_equal main, worker
+        frames = send_dap_request 'stackTrace', threadId: worker, levels: 1
+        assert_equal 2, frames.dig(:body, :stackFrames, 0, :line)
+        # The main thread runs the evaluation and cannot answer until it returns.
+        assert_equal false, send_custom_dap_request('stackTrace', threadId: main, levels: 1).fetch(:success)
+
+        assert_equal true, send_dap_request('continue', threadId: worker).fetch(:success)
+        evaluated = find_response :request_seq, evaluate_seq, 'V<D'
+        assert_dap_response :EvaluateResponse, evaluated
+        assert_equal ':worked', evaluated.dig(:body, :result)
+        # The client took the continue for all threads; the main thread's stop goes on.
+        stopped = find_response :event, 'stopped', 'V<D'
+        assert_equal main, stopped.dig(:body, :threadId)
+        frames = send_dap_request 'stackTrace', threadId: main, levels: 1
+        assert_equal 4, frames.dig(:body, :stackFrames, 0, :line)
+
+        send_dap_request 'continue', threadId: main
+        find_response :event, 'terminated', 'V<D'
+        Timeout.timeout(TIMEOUT_SEC) do
+          Thread.pass until @remote_info.debuggee_backlog.any? { |line| line.include?('main ran') }
+        end
+      end
+    end
+
+    STEP_PROGRAM = <<~RUBY
+       1| def work
+       2|   a = 2
+       3|   :worked
+       4| end
+       5| a = 5
+       6| puts 'main ran'
+    RUBY
+
+    # A step in a nested stop stops again in it; only leaving the nested stop resumes the enclosing one.
+    def test_a_step_in_a_nested_stop_sends_no_extra_stopped_event
+      run_protocol_scenario STEP_PROGRAM, cdp: false do
+        req_add_breakpoint 5
+        main = req_continue.dig(:body, :threadId)
+        req_add_breakpoint 2
+
+        send_request 'evaluate', expression: 'Thread.new { work }.value', context: 'repl'
+        evaluate_seq = @seq
+        worker = find_response(:event, 'stopped', 'V<D').dig(:body, :threadId)
+
+        send_request 'next', threadId: worker
+        messages = receive_until :event, 'stopped'
+        assert_equal 'step', messages.last.dig(:body, :reason)
+        send_request 'stackTrace', threadId: worker, levels: 1
+        stack_seq = @seq
+        messages = receive_until :request_seq, stack_seq
+        assert_equal 3, messages.last.dig(:body, :stackFrames, 0, :line)
+
+        send_request 'continue', threadId: worker
+        messages += receive_until :request_seq, evaluate_seq
+        assert_equal ':worked', messages.last.dig(:body, :result)
+        stopped = messages.select { |m| m[:event] == 'stopped' }
+        assert_equal [], stopped, 'no stopped event before the evaluation returns'
+        assert_equal main, find_response(:event, 'stopped', 'V<D').dig(:body, :threadId)
+
+        send_dap_request 'continue', threadId: main
+        find_response :event, 'terminated', 'V<D'
+      end
+    end
+
+    # As a watch expression does at each stop; continuing must run the stopped threads again.
+    def test_continue_after_an_evaluation_in_a_nested_stop
+      run_protocol_scenario STEP_PROGRAM, cdp: false do
+        req_add_breakpoint 5
+        main = req_continue.dig(:body, :threadId)
+        req_add_breakpoint 2
+
+        send_request 'evaluate', expression: 'Thread.new { work }.value', context: 'repl'
+        evaluate_seq = @seq
+        worker = find_response(:event, 'stopped', 'V<D').dig(:body, :threadId)
+        frame = send_dap_request('stackTrace', threadId: worker, levels: 1).dig(:body, :stackFrames, 0)
+        watched = send_dap_request 'evaluate', expression: 'a.inspect', frameId: frame.fetch(:id), context: 'watch'
+        assert_equal '"nil"', watched.dig(:body, :result)
+
+        assert_equal true, send_dap_request('continue', threadId: worker).fetch(:success)
+        evaluated = find_response :request_seq, evaluate_seq, 'V<D'
+        assert_equal ':worked', evaluated.dig(:body, :result)
+        assert_equal main, find_response(:event, 'stopped', 'V<D').dig(:body, :threadId)
+
+        send_dap_request 'continue', threadId: main
+        find_response :event, 'terminated', 'V<D'
+      end
+    end
+
+    private
+
+    def receive_until key, target
+      messages = []
+      Timeout.timeout(TIMEOUT_SEC) do
+        loop do
+          res = @queue.pop
+          @backlog << "V<D #{JSON.dump(res)}"
+          messages << res
+          return messages if res[key] == target
+        end
+      end
+    rescue Timeout::Error
+      flunk create_protocol_message "TIMEOUT ERROR (#{TIMEOUT_SEC} sec) while waiting: #{key} #{target}"
+    end
+  end
+
   class DAPAttachToStoppedWorkerTest < ProtocolTestCase
     PROGRAM = <<~RUBY
        1| worker = Thread.new do

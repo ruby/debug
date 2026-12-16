@@ -173,10 +173,15 @@ module DEBUGGER__
 
     # What this thread waits for the session thread to handle: a stop to serve (:suspend) or a pause to resume (:pause).
     # Only this thread assigns @stop_status and only the session thread sets handled, so they do not overwrite each other.
-    StopStatus = Struct.new(:kind, :handled)
+    # evaluation: the session's evaluation running when this thread stopped.
+    StopStatus = Struct.new(:kind, :handled, :evaluation)
 
     def pause_unhandled?
       (status = @stop_status) && status.kind == :pause && !status.handled
+    end
+
+    def stop_evaluation
+      @stop_status&.evaluation
     end
 
     def stop_handled
@@ -292,6 +297,8 @@ module DEBUGGER__
 
     def suspend event, tp = nil, bp: nil, breakpoints: nil, sig: nil, postmortem_frames: nil, replay_frames: nil, postmortem_exc: nil
       return if management?
+      # Taken first: an evaluation that begins while this stop is prepared did not cause it.
+      evaluation = SESSION.current_evaluation
       debug_suspend(event)
 
       @current_frame_index = 0
@@ -331,7 +338,7 @@ module DEBUGGER__
           show_frames CONFIG[:show_frames]
         end
 
-        @stop_status = StopStatus.new(:suspend, false)
+        @stop_status = StopStatus.new(:suspend, false, evaluation)
         set_mode :waiting
 
         if bp
@@ -1116,6 +1123,7 @@ module DEBUGGER__
             raise "unknown error option: #{args.inspect}"
           end
 
+          SESSION.evaluation_finished self
           event! :result, result_type, result
         when :frame
           type, arg = *args
