@@ -170,7 +170,8 @@ module DEBUGGER__
         if hooks
           event = tp.event
           iseq = DEBUGGER__.capture_frames(__dir__).first&.iseq
-          hook = hooks.find { |candidate| candidate.event == event && iseq&.same_iseq?(candidate.iseq) }
+          hook = iseq && (hooks.find { |candidate| candidate.event == event && iseq.same_iseq?(candidate.iseq) } ||
+                          hooks.find { |candidate| candidate.event == event && candidate.fires_in?(iseq) })
           return true if hook&.suspend_on?(tp)
         end
       else
@@ -1869,12 +1870,12 @@ module DEBUGGER__
       @ui.event :logpoint_output, bp, text
     end
 
-    def add_line_breakpoint_hook(bp, event)
+    def add_line_breakpoint_hook(bp, iseq, event)
       key = bp.location_key
       hooks = @line_breakpoint_hooks[key] || []
-      hook = hooks.find { |candidate| candidate.event == event && bp.iseq.same_iseq?(candidate.iseq) }
+      hook = hooks.find { |candidate| candidate.event == event && iseq.same_iseq?(candidate.iseq) }
       unless hook
-        hook = LineBreakpoint::Hook.new(bp.iseq, event, bp.line)
+        hook = LineBreakpoint::Hook.new(iseq, event, bp.line)
         hook.add(bp)
         @line_breakpoint_hooks[key] = hooks + [hook]
       else

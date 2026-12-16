@@ -1153,4 +1153,122 @@ module DEBUGGER__
       end
     end
   end
+
+  #
+  # A line with a one-line block also stops on the line itself, so the
+  # breakpoint fires even when the block does not run.
+  #
+  class BreakOnOneLineBlockOuterTest < ConsoleTestCase
+    def extra_file
+      <<~RUBY
+      def lib2
+        2.times { |i| $hits << i }
+        [].each { |i| $hits << i }
+      end
+      RUBY
+    end
+
+    def program(extra_file_path)
+      <<~RUBY
+         1| $hits = []
+         2| def main2
+         3|   2.times { |i| $hits << i }
+         4|   [].each { |i| $hits << i }
+         5| end
+         6|
+         7| load "#{extra_file_path}"
+         8| lib2
+         9| main2
+        10| [7].each { |i| $hits << i }
+        11| $hits.size
+      RUBY
+    end
+
+    def test_breakpoint_set_before_load_stops_on_the_line_and_in_the_block
+      with_extra_tempfile do |extra_file|
+        debug_code(program(extra_file.path)) do
+          type "b #{extra_file.path}:2 log: two {defined?(i) ? i : :line}"
+          type "b #{extra_file.path}:3 log: none {defined?(i) ? i : :line}"
+          type 'b 11'
+          type 'c'
+          assert_line_text(/: two line\s+\S+ \S+: two 0\s+\S+ \S+: two 1\s+\S+ \S+: none line\s/)
+          type 'c'
+        end
+      end
+    end
+
+    def test_breakpoint_set_after_load_stops_on_the_line_and_in_the_block
+      with_extra_tempfile do |extra_file|
+        debug_code(program(extra_file.path)) do
+          type 'b 3 log: two {defined?(i) ? i : :line}'
+          type 'b 4 log: none {defined?(i) ? i : :line}'
+          type 'b 11'
+          type 'c'
+          assert_line_text(/: two line\s+\S+ \S+: two 0\s+\S+ \S+: two 1\s+\S+ \S+: none line\s/)
+          type 'c'
+        end
+      end
+    end
+
+    # The hook on the script's line also fires in the block, so it stops there once.
+    def test_breakpoint_on_a_top_level_line_stops_in_the_block_once
+      with_extra_tempfile do |extra_file|
+        debug_code(program(extra_file.path)) do
+          type 'b 10 log: top {defined?(i) ? i : :line}'
+          type 'b 11'
+          type 'c'
+          assert_line_text(/: top line\s+\S+ \S+: top 7\s+\[\d+, \d+\] in/)
+          type 'c'
+        end
+      end
+    end
+  end
+
+  #
+  # A "def" line with a one-line block stops on the call only, not when the
+  # method is defined nor in the block.
+  #
+  class BreakOnOneLineDefWithBlockTest < ConsoleTestCase
+    def extra_file
+      <<~RUBY
+      def lib1(a); a.map { |x| x + 1 }; end
+      RUBY
+    end
+
+    def program(extra_file_path)
+      <<~RUBY
+        1| load "#{extra_file_path}"
+        2| lib1([1, 2])
+        3| :done
+      RUBY
+    end
+
+    def test_breakpoint_set_before_load_stops_on_the_call_only
+      with_extra_tempfile do |extra_file|
+        debug_code(program(extra_file.path)) do
+          type "b #{extra_file.path}:1 log: hit {__method__.inspect} {defined?(x) ? x : :none}"
+          type 'b 3'
+          type 'c'
+          assert_line_text(/: hit :lib1 none\s/)
+          assert_no_line_text(/: hit (nil|:lib1 \d)/)
+          type 'c'
+        end
+      end
+    end
+
+    def test_breakpoint_set_after_load_stops_on_the_call_only
+      with_extra_tempfile do |extra_file|
+        debug_code(program(extra_file.path)) do
+          type 'b 2'
+          type 'c'
+          type "b #{extra_file.path}:1 log: hit {__method__.inspect} {defined?(x) ? x : :none}"
+          type 'b 3'
+          type 'c'
+          assert_line_text(/: hit :lib1 none\s/)
+          assert_no_line_text(/: hit (nil|:lib1 \d)/)
+          type 'c'
+        end
+      end
+    end
+  end
 end
