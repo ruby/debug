@@ -25,6 +25,10 @@ when :start
   added = "-I #{sopath} #{added}" if sopath
   rubyopt = ENV['RUBYOPT']
   env = ::DEBUGGER__::Config.config_to_env_hash(config)
+  if (bps = config[:breakpoints])
+    require 'shellwords'
+    env['RUBY_DEBUG_OPT'] = [ENV['RUBY_DEBUG_OPT'], Shellwords.join(bps.flat_map { |cmd, arg| ["--#{cmd}", arg] })].compact.join(' ')
+  end
   env['RUBY_DEBUG_ADDED_RUBYOPT'] = added
   env['RUBYOPT'] = "#{rubyopt} #{added}"
 

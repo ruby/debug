@@ -301,6 +301,17 @@ module DEBUGGER__
         o.on('-x FILE', '--init-script=FILE', 'Execute debug command in the FILE.') do |file|
           config[:init_script] = file
         end
+        o.on('--break=BREAKPOINT', 'Set a breakpoint at start, with no stop needed (add -n to run without stopping).',
+                                   'BREAKPOINT is what `break` takes (e.g. "foo.rb:10 log: x={x}").',
+                                   'Can be given more than once, also without rdbg:',
+                                   %q(  RUBY_DEBUG_OPT="-n --break 'foo.rb:10 log: x={x}'" ruby -rdebug/start foo.rb)) do |bp|
+          # Not in CONFIG_SET: rdbg passes it on in RUBY_DEBUG_OPT, which needs no separator.
+          (config[:breakpoints] ||= []) << ['break', bp]
+        end
+        o.on('--catch=EXCEPTION', 'Stop when EXCEPTION is raised, set at start like --break.',
+                                  'EXCEPTION is what `catch` takes (e.g. "RuntimeError do: bt 5").') do |ex|
+          (config[:breakpoints] ||= []) << ['catch', ex]
+        end
         o.on('--no-rc', 'Ignore ~/.rdbgrc') do
           config[:no_rc] = true
         end
