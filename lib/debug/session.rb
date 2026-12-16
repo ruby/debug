@@ -344,6 +344,11 @@ module DEBUGGER__
         return
       end
 
+      if ev == :try_pending_method_breakpoints
+        try_pending_method_breakpoints(&ev_args.first)
+        return
+      end
+
       # A protocol query may have been sent to a different stopped thread.
       @tc = tc unless ev == :protocol_result
 
@@ -1945,20 +1950,26 @@ module DEBUGGER__
     end
 
     # Tries the pending method breakpoints the block selects; returns true if none is left pending.
-    private def try_pending_method_breakpoints
+    private def try_pending_method_breakpoints(&selector)
       resolved = true
 
       # A DAP client changes @bps and its breakpoint IDs under this lock.
-      synchronize_line_breakpoints do
-        @bps.each_value{|bp|
-          next unless MethodBreakpoint === bp
+      begin
+        synchronize_line_breakpoints do
+          @bps.each_value{|bp|
+            next unless MethodBreakpoint === bp
 
-          if bp.method.nil? && yield(bp)
-            bp.try_enable(added: true)
-            @ui.event :method_breakpoint_enabled, bp if bp.enabled?
-          end
-          resolved = false if !bp.enabled?
-        }
+            if bp.method.nil? && selector.call(bp)
+              bp.try_enable(added: true)
+              @ui.event :method_breakpoint_enabled, bp if bp.enabled?
+            end
+            resolved = false if !bp.enabled?
+          }
+        end
+      rescue ThreadError
+        # A signal handler cannot take the lock, nor wait for a thread that may hold it.
+        @q_evt << [nil, [], :try_pending_method_breakpoints, nil, selector]
+        return false
       end
 
       Session.deactivate_method_added_trackers if resolved

@@ -150,6 +150,41 @@ module DEBUGGER__
     end
   end
 
+  class BreakPendingMethodClassInSignalHandlerTest < ConsoleTestCase
+    def program
+      <<~RUBY
+     1| class Base
+     2|   def run
+     3|     :ok
+     4|   end
+     5| end
+     6|
+     7| trap(:USR1) {
+     8|   class InTrap < Base
+     9|   end
+    10| }
+    11| Process.kill(:USR1, $$)
+    12| sleep 0.1 until defined?(InTrap)
+    13| InTrap.new.run
+      RUBY
+    end
+
+    # The handler cannot take the lock; the stop at line 13 comes after the session thread resolves the breakpoint.
+    def test_pending_method_breakpoint_on_a_class_defined_in_a_signal_handler
+      omit 'no SIGUSR1' unless Signal.list['USR1']
+
+      debug_code(program) do
+        type 'b InTrap#run'
+        type 'b 13'
+        type 'c'
+        assert_line_num 13
+        type 'c'
+        assert_line_num 3
+        type 'c'
+      end
+    end
+  end
+
   class BreakAtClassMethodsTest < ConsoleTestCase
     def program
       <<~RUBY
