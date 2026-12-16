@@ -231,13 +231,6 @@ module DEBUGGER__
           type 'kill!'
         end
       end
-
-      def test_break_option_needs_a_file_for_a_line
-        run_rdbg(program, options: "--nonstop --break '3' --catch RuntimeError") do
-          assert_line_text(/break 3: give the file too, as FILE:3/)
-          type 'kill!'
-        end
-      end
     end
 
     class RubyScriptTest < InitScriptTest
@@ -416,6 +409,21 @@ module DEBUGGER__
     end
 
     # Options the mode does not use are an error, not silently ignored.
+    def test_batch_does_not_run_the_program_without_its_breakpoints
+      ["--break 2", "--break no_such_file.rb:1", "--break 'foo bar'", "--catch 'Foo log: x'"].each do |bp|
+        out = run_rdbg_to_end("--batch #{bp} --catch RuntimeError -- -e 'puts :ran'")
+        assert_match(/\(rdbg:breakpoints\) quit! 1/, out)
+        assert_not_match(/^ran$/, out)
+      end
+    end
+
+    # Without --batch as well: --break skips the first stop, so the program would run with no breakpoint.
+    def test_does_not_run_the_program_without_its_breakpoints
+      out = run_rdbg_to_end("--break 2 -- -e 'puts :ran'")
+      assert_match(/break 2: give the file too, as FILE:2\s+\(rdbg:breakpoints\) quit! 1/m, out)
+      assert_not_match(/^ran$/, out)
+    end
+
     def test_batch_with_open_is_an_error
       out = run_rdbg_to_fail("-O --batch -- -e 'p 1'")
       assert_match(/-O \(--open\) does not use --batch/, out)
