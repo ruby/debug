@@ -119,4 +119,65 @@ module DEBUGGER__
       end
     end
   end
+
+  class CatchShareWithConsoleTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+     1| def foo
+     2|   a = 1
+     3|   raise "foo"
+     4| end
+     5|
+     6| foo rescue nil
+     7| :done
+    RUBY
+
+    def add_console_catch(arg)
+      send_dap_request 'evaluate', expression: ",catch #{arg}", context: 'repl'
+      assert_line_num 1
+    end
+
+    def set_runtime_error_filter(**filter_option)
+      res = send_dap_request 'setExceptionBreakpoints', filters: [], filterOptions: [{filterId: 'RuntimeError', **filter_option}]
+      assert_equal true, res.dig(:body, :breakpoints, 0, :verified)
+    end
+
+    # Stops at line 3 by an exception breakpoint, then at line 7 by a line breakpoint.
+    def assert_one_exception_stop
+      req_add_breakpoint 7
+      stop = req_continue
+      assert_equal 'exception', stop.dig(:body, :reason)
+      assert_line_num 3
+      req_continue
+      assert_line_num 7
+    end
+
+    # The scenario starts with the client's own RuntimeError filter, as VS Code sets it.
+    def test_dap_exception_filter_keeps_a_console_catch_on_the_same_class
+      run_protocol_scenario PROGRAM, cdp: false do
+        add_console_catch 'RuntimeError'
+        set_runtime_error_filter condition: 'a == 2'
+        assert_one_exception_stop
+        req_terminate_debuggee
+      end
+    end
+
+    def test_dap_exception_filter_does_not_take_a_console_catch_condition
+      run_protocol_scenario PROGRAM, cdp: false do
+        send_dap_request 'setExceptionBreakpoints', filters: []
+        add_console_catch 'RuntimeError if: a == 2'
+        set_runtime_error_filter
+        assert_one_exception_stop
+        req_terminate_debuggee
+      end
+    end
+
+    def test_dap_and_console_catch_breakpoints_share_a_stop
+      run_protocol_scenario PROGRAM, cdp: false do
+        add_console_catch 'RuntimeError'
+        set_runtime_error_filter
+        assert_one_exception_stop
+        req_terminate_debuggee
+      end
+    end
+  end
 end
