@@ -121,6 +121,27 @@ module DEBUGGER__
       end
     end
 
+    # The evaluation compiles code, which the worker reports from within its stop.
+    def test_continue_after_evaluating_in_the_worker_and_in_main_resumes_the_worker
+      run_protocol_scenario PROGRAM, cdp: false do
+        main, worker = stop_with_two_threads
+        worker_frame = stack_frames(worker).find { |frame| frame[:name].match?(/dap_worker/) }
+        main_frame = stack_frames(main).first
+
+        evaluated = send_dap_request 'evaluate', frameId: worker_frame.fetch(:id), expression: 'worker_value.first'
+        assert_equal '"worker"', evaluated.dig(:body, :result)
+        evaluated = send_dap_request 'evaluate', frameId: main_frame.fetch(:id), expression: 'main_value.first'
+        assert_equal '"main"', evaluated.dig(:body, :result)
+        req_add_breakpoint 5
+
+        assert_equal true, send_dap_request('continue', threadId: main).fetch(:success)
+        stopped = find_response :event, 'stopped', 'V<D'
+        assert_equal worker, stopped.dig(:body, :threadId)
+
+        req_terminate_debuggee
+      end
+    end
+
     def test_continue_after_stepping_the_worker_resumes_the_stopped_thread
       run_protocol_scenario PROGRAM, cdp: false do
         _main, worker = stop_with_two_threads

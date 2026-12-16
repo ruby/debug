@@ -252,10 +252,15 @@ module DEBUGGER__
     def wait_reply event_arg
       return if management?
 
+      # An evaluation at a stop may wait here; the stop goes on after it.
+      outer_status = @stop_status
+      @stop_status = nil
       set_mode :waiting
 
       event!(*event_arg)
       wait_next_action
+    ensure
+      @stop_status = outer_status unless management?
     end
 
     # Ask the session thread; this thread cannot take the lock in a signal handler.
@@ -299,6 +304,8 @@ module DEBUGGER__
       return if management?
       # Taken first: an evaluation that begins while this stop is prepared did not cause it.
       evaluation = SESSION.current_evaluation
+      # A stop in an evaluation at an earlier stop of this thread; that one goes on after it.
+      outer_status = @stop_status
       debug_suspend(event)
 
       @current_frame_index = 0
@@ -354,13 +361,14 @@ module DEBUGGER__
 
         # The session thread may have resumed the threads before it could see this pause.
         unless SESSION.stopping_threads?
-          @stop_status = nil
           set_mode :running
           return
         end
       end
 
       wait_next_action
+    ensure
+      @stop_status = outer_status unless management?
     end
 
     def replay_suspend
@@ -920,8 +928,6 @@ module DEBUGGER__
       fiber_blocking{wait_next_action_}
     rescue SuspendReplay
       replay_suspend
-    ensure
-      @stop_status = nil
     end
 
     def wait_next_action_
