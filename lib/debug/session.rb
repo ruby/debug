@@ -1508,19 +1508,24 @@ module DEBUGGER__
 
     # breakpoint management
 
+    # A DAP client changes @bps from its reader thread; take the lock while iterating or changing it.
     def iterate_bps
-      deleted_bps = []
-      i = 0
-      @bps.each{|key, bp|
-        if !bp.deleted?
-          yield key, bp, i
-          i += 1
-        else
-          deleted_bps << key
+      synchronize_line_breakpoints do
+        begin
+          deleted_bps = []
+          i = 0
+          @bps.each{|key, bp|
+            if !bp.deleted?
+              yield key, bp, i
+              i += 1
+            else
+              deleted_bps << key
+            end
+          }
+        ensure
+          deleted_bps.each{|key| @bps.delete(key) if @bps[key]&.deleted?}
         end
-      }
-    ensure
-      deleted_bps.each{|key| @bps.delete(key) if @bps[key]&.deleted?}
+      end
     end
 
     def show_bps specific_bp = nil
@@ -1539,31 +1544,37 @@ module DEBUGGER__
     end
 
     def rehash_bps
-      bps = @bps.values
-      @bps.clear
-      bps.each{|bp|
-        add_bp bp
-      }
+      synchronize_line_breakpoints do
+        bps = @bps.values
+        @bps.clear
+        bps.each{|bp|
+          add_bp bp
+        }
+      end
     end
 
     def clean_bps
-      @bps.delete_if{|_k, bp|
-        bp.deleted?
-      }
+      synchronize_line_breakpoints do
+        @bps.delete_if{|_k, bp|
+          bp.deleted?
+        }
+      end
     end
 
     def add_bp bp
-      # don't repeat commands that add breakpoints
-      if @bps.has_key? bp.key
-        if bp.duplicable?
-          bp
+      synchronize_line_breakpoints do
+        # don't repeat commands that add breakpoints
+        if @bps.has_key? bp.key
+          if bp.duplicable?
+            bp
+          else
+            @ui.puts "duplicated breakpoint: #{bp}"
+            bp.disable
+            nil
+          end
         else
-          @ui.puts "duplicated breakpoint: #{bp}"
-          bp.disable
-          nil
+          @bps[bp.key] = bp
         end
-      else
-        @bps[bp.key] = bp
       end
     end
 
