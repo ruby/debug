@@ -1214,8 +1214,12 @@ module DEBUGGER__
       end
     end
 
+    MODULE_TO_S = Module.instance_method(:to_s)
+
+    # The class's own name and to_s can be overridden to return anything.
     private def dap_exception_class_name exc
-      exc.class.name || exc.class.inspect
+      klass = M_CLASS.bind_call(exc)
+      M_NAME.bind_call(klass) || MODULE_TO_S.bind_call(klass)
     end
 
     # Exception#message can be overridden, and it can raise.
@@ -1225,7 +1229,23 @@ module DEBUGGER__
       "(#{e.class} raised by #message)"
     end
 
-    # The cause chain is nested as innerException.
+    # Exception#backtrace and #cause can be overridden too.
+    private def dap_exception_backtrace exc
+      Array(exc.backtrace).join("\n")
+    rescue Exception => e
+      "(#{e.class} raised by #backtrace)"
+    end
+
+    private def dap_exception_cause exc
+      cause = exc.cause
+      Exception === cause ? cause : nil
+    rescue Exception
+      nil
+    end
+
+    MAX_EXCEPTION_CAUSES = 10
+
+    # The cause chain is nested as innerException. The depth limit covers a #cause that makes a new one each call.
     private def dap_exception_details exc, seen = {}.compare_by_identity
       seen[exc] = true
       name = dap_exception_class_name(exc)
@@ -1233,9 +1253,9 @@ module DEBUGGER__
         message: dap_exception_message(exc),
         typeName: name.split('::').last,
         fullTypeName: name,
-        stackTrace: Array(exc.backtrace).join("\n"),
+        stackTrace: dap_exception_backtrace(exc),
       }
-      if (cause = exc.cause) && !seen[cause]
+      if seen.size <= MAX_EXCEPTION_CAUSES && (cause = dap_exception_cause(exc)) && !seen[cause]
         details[:innerException] = [dap_exception_details(cause, seen)]
       end
       details
