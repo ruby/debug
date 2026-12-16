@@ -209,6 +209,47 @@ module DEBUGGER__
     end
   end
 
+  class DAPOverriddenCollectionMethodsTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+      1| class H < Hash; def each_pair; raise 'each_pair'; end; def size; raise 'size'; end; end
+      2| class A < Array; def size; raise 'size'; end; def [](i); raise '[]'; end; end
+      3| S = Struct.new(:value) { def each_pair; raise 'each_pair'; end; def size; raise 'size'; end }
+      4| hash = H[answer: 42]
+      5| array = A[7]
+      6| struct = S.new(1)
+      7| __LINE__
+    RUBY
+
+    def test_variables_do_not_call_overridden_collection_methods
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 7
+        req_continue
+
+        frame_id = send_dap_request('stackTrace', threadId: 1).dig(:body, :stackFrames, 0, :id)
+        scope = send_dap_request('scopes', frameId: frame_id).dig(:body, :scopes, 0, :variablesReference)
+        locals = variables(scope).to_h { |variable| [variable.fetch(:name), variable] }
+        {
+          'hash' => [['#class', 'H'], [':answer', '42']],
+          'array' => [['#class', 'A'], ['0', '7']],
+          'struct' => [['#class', 'S'], ['value', '1']],
+        }.each do |name, expected|
+          children = variables(locals.fetch(name).fetch(:variablesReference))
+          assert_equal expected, children.map { |child| [child.fetch(:name), child.fetch(:value)] }, name
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
+    private
+
+    def variables(reference)
+      response = send_dap_request 'variables', variablesReference: reference
+      assert_equal true, response.fetch(:success)
+      response.fetch(:body).fetch(:variables)
+    end
+  end
+
   class DAPGlobalVariablesTest < ProtocolTestCase
     PROGRAM = <<~RUBY
       1| $a = 1
