@@ -173,17 +173,18 @@ The regression stops in the main thread and inspects the worker through DAP.
 ## Thread routing for stepping
 
 `next`, `stepIn`, `stepOut`, and `stepBack` use the waiting thread
-specified by `threadId`. An unavailable thread receives an error before
-execution changes. Forward steps use the existing all-stop stepping
+specified by `threadId`. When that thread is not waiting at a stop (it ended,
+or it is blocked, for example in `sleep`), they step the current stopped
+thread, as v1.11.2 did, since rdbg sends no `thread` events. Forward steps use the existing all-stop stepping
 mechanism. Step back acknowledges a successful request before the replay
 stop. The regression steps a worker from a breakpoint in the main thread
 and checks the reported stop thread.
 
 ## Continue and pause
 
-`continue` and `pause` reject IDs that are absent from the managed thread
-list. With a valid ID, continue resumes all threads and pause still uses the
-process-wide interrupt. A continue request made while running receives
+`continue` accepts any ID and resumes all threads, as v1.11.2 did. `pause`
+accepts any ID and uses the process-wide interrupt. rdbg sends no `thread`
+events, so the client's ID may name a thread that has ended. A continue request made while running receives
 `notStopped`. A queued continue is tied to the current debugger
 subsession, so it cannot resume a later subsession.
 

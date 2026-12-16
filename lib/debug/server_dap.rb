@@ -523,23 +523,18 @@ module DEBUGGER__
         end
 
       ## control
-      when 'continue', 'pause'
-        thread_id = args['threadId'] if Hash === args
-        unless Integer === thread_id && @session.managed_thread_clients.any? { |tc| tc.id == thread_id }
-          return send_response req, success: false, message: 'Invalid or unavailable threadId'
+      when 'continue'
+        # Resumes every thread, so any threadId: without thread events, the client's may have ended.
+        subsession_id = @session.subsession_id
+        unless @session.in_subsession?
+          return send_response req, success: false, message: 'notStopped'
         end
 
-        if req['command'] == 'continue'
-          subsession_id = @session.subsession_id
-          unless @session.in_subsession?
-            return send_response req, success: false, message: 'notStopped'
-          end
-
-          @q_msg << req.merge(dap_subsession_id: subsession_id)
-        else
-          send_response req
-          pause
-        end
+        @q_msg << req.merge(dap_subsession_id: subsession_id)
+      when 'pause'
+        # Process-wide, so any threadId: without thread events, the client's may have ended.
+        send_response req
+        pause
       when 'next', 'stepIn', 'stepOut', 'stepBack'
         if @session.in_subsession?
           @q_msg << req
@@ -1140,8 +1135,9 @@ module DEBUGGER__
     def process_dap_step(req)
       command = req['command']
       arguments = req['arguments']
-      tc = find_waiting_tc(arguments['threadId']) if Hash === arguments
-      return fail_response req, message: 'Invalid or unavailable threadId' unless tc
+      # Without thread events the client's id may name a thread that is not stopped (v1.11.2 ignored it).
+      tc = (find_waiting_tc(arguments['threadId']) if Hash === arguments) || @tc
+      return fail_response req, message: 'notStopped' unless tc
 
       if command == 'stepBack'
         return fail_response req, message: 'cancelled' unless tc.recorder&.can_step_back?

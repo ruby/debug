@@ -158,30 +158,25 @@ module DEBUGGER__
       end
     end
 
-    def test_invalid_step_thread_leaves_debuggee_stopped
+    def test_step_with_an_unavailable_thread_steps_the_stopped_thread
       run_protocol_scenario PROGRAM, cdp: false do
         main, = stop_with_two_threads
 
-        %w[next stepIn stepOut stepBack].each do |command|
-          response = send_custom_dap_request command, threadId: 2**31 - 1
-          assert_equal false, response.fetch(:success), command
-          assert_match(/threadId/, response.fetch(:message), command)
-        end
-        assert_equal 16, stack_frames(main).first.fetch(:line)
+        response = send_custom_dap_request 'next', threadId: 2**31 - 1
+        assert_equal true, response.fetch(:success)
+        stopped = find_response :event, 'stopped', 'V<D'
+        assert_equal 'step', stopped.dig(:body, :reason)
+        assert_equal main, stopped.dig(:body, :threadId)
+        assert_equal 17, stack_frames(main).first.fetch(:line)
 
         req_terminate_debuggee
       end
     end
 
-    def test_continue_checks_thread_id_and_resumes_all_threads
+    def test_continue_resumes_all_threads
       run_protocol_scenario PROGRAM, cdp: false do
         main, worker = stop_with_two_threads
         req_add_breakpoint 17
-
-        response = send_custom_dap_request 'continue', threadId: 2**31 - 1
-        assert_equal false, response.fetch(:success)
-        assert_match(/threadId/, response.fetch(:message))
-        assert_equal 16, stack_frames(main).first.fetch(:line)
 
         response = send_dap_request 'continue', threadId: worker
         assert_equal true, response.fetch(:success)
@@ -194,9 +189,10 @@ module DEBUGGER__
       end
     end
 
-    def test_pause_checks_thread_id_and_stops_the_process
+    # Pause is process-wide; with no thread events, a client may send the ID of a thread that has ended.
+    def test_pause_stops_the_process_with_any_thread_id
       run_protocol_scenario PROGRAM, cdp: false do
-        main, worker = stop_with_two_threads
+        main, _worker = stop_with_two_threads
 
         assert_equal true, send_dap_request('continue', threadId: main).fetch(:success)
         Timeout.timeout(TIMEOUT_SEC) do
@@ -206,11 +202,7 @@ module DEBUGGER__
         assert_equal false, response.fetch(:success)
         assert_equal 'notStopped', response.fetch(:message)
 
-        response = send_custom_dap_request 'pause', threadId: 2**31 - 1
-        assert_equal false, response.fetch(:success)
-        assert_match(/threadId/, response.fetch(:message))
-
-        response = send_dap_request 'pause', threadId: worker
+        response = send_dap_request 'pause', threadId: 2**31 - 1
         assert_equal true, response.fetch(:success)
         stopped = find_response :event, 'stopped', 'V<D'
         assert_equal 'pause', stopped.dig(:body, :reason)
@@ -244,6 +236,43 @@ module DEBUGGER__
         return response.fetch(:body).fetch(:stackFrames) if response.fetch(:success)
 
         Thread.pass
+      end
+    end
+  end
+
+  # Continue resumes every thread, so the ID of a thread that has ended still resumes (as in v1.11.2).
+  class DAPContinueWithEndedThreadTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+       1| q = Queue.new
+       2| ready = Queue.new
+       3| worker = Thread.new { ready << true; q.pop }
+       4| ready.pop
+       5| a = 1
+       6| q << 1
+       7| worker.join
+       8| b = 2
+       9| c = 3
+    RUBY
+
+    def test_continue_with_the_id_of_an_ended_thread_resumes
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 5
+        main = req_continue.dig(:body, :threadId)
+        threads = send_dap_request('threads').dig(:body, :threads)
+        worker = threads.map { |thread| thread.fetch(:id) }.find { |id| id != main }
+        assert_not_nil worker, threads.inspect
+
+        req_add_breakpoint 8
+        req_add_breakpoint 9
+        assert_equal main, req_continue.dig(:body, :threadId)
+        threads = send_dap_request('threads').dig(:body, :threads)
+        assert_equal [main], threads.map { |thread| thread.fetch(:id) }
+
+        response = send_custom_dap_request 'continue', threadId: worker
+        assert_equal true, response.fetch(:success), response.inspect
+        assert_equal main, find_response(:event, 'stopped', 'V<D').dig(:body, :threadId)
+
+        req_terminate_debuggee
       end
     end
   end
