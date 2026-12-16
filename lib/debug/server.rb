@@ -51,8 +51,6 @@ module DEBUGGER__
 
         accept do |server, already_connected: false|
           DEBUGGER__.warn "Connected."
-          # What the previous client left for a stop that never came is not this client's.
-          @after_disconnect = nil
           greeting_done = false
           @need_pause_at_first = true
 
@@ -296,6 +294,7 @@ module DEBUGGER__
       sleep 0.01 while @trap_pending && Time.now < deadline
       trap(TRAP_SIGNAL, prev_handler)
       # Given up: no stop is coming to take it, and the next client's stop must not.
+      # Kept otherwise, also across the next accept: the stop may come after it.
       @after_disconnect = nil if @trap_pending
       @trap_pending = false
     end

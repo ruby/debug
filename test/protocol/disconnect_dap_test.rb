@@ -163,6 +163,25 @@ module DEBUGGER__
       end
     end
 
+    # As a client's restart does, connect again before the stop the disconnect causes reads its command.
+    def test_disconnect_with_terminateDebuggee_kills_a_running_debuggee_on_a_quick_reconnect
+      program = <<~RUBY
+         1| DEBUGGER__::UI_ServerBase.prepend(Module.new { def readline(prompt); sleep 1.0; super; end })
+         2| loop do
+         3|   puts 'tick'
+         4|   sleep 0.05
+         5| end
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'continue', threadId: 1
+        Timeout.timeout(TIMEOUT_SEC) { sleep 0.01 until ticks > 0 }
+        disconnect_and_close terminateDebuggee: true
+
+        attach_to_dap_server
+        assert_reattached
+      end
+    end
+
     # An explicit suspend wins over skip_bp. The delay lets the socket close before the stop reads a command.
     def test_disconnect_with_suspendDebuggee_stops_a_running_debuggee_with_skip_bp
       program = <<~RUBY
