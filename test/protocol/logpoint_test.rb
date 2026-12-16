@@ -69,6 +69,18 @@ module DEBUGGER__
       end
     end
 
+    def test_logpoint_with_values_in_incompatible_encodings
+      run_protocol_scenario PROGRAM, cdp: false do
+        set_line_breakpoints({line: 2, logMessage: 'a{"é"}b{[200].pack("C")}c', condition: 'i == 0'}, {line: 7})
+
+        req_continue
+        assert_line_num 7
+        assert_equal ["aéb\u{FFFD}c"], logpoint_outputs.map { |o| o[:output].chomp }
+
+        req_terminate_debuggee
+      end
+    end
+
     # The program can end before the session thread runs to send them.
     def test_logs_are_sent_when_the_program_ends
       run_protocol_scenario PROGRAM, cdp: false do

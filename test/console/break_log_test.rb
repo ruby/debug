@@ -54,6 +54,17 @@ module DEBUGGER__
       end
     end
 
+    def test_log_with_values_in_incompatible_encodings
+      debug_code(program) do
+        type 'break 2 log: a{"é"}b{[200].pack("C")}c if: n == 0'
+        type 'break 8'
+        type 'c'
+        assert_line_text(/DEBUGGER \(log@\S+:2\): aéb\u{FFFD}c\r?\n/)
+        assert_line_num 8
+        type 'c'
+      end
+    end
+
     def test_log_and_condition_with_an_error_whose_message_raises
       program = <<~RUBY
          1| class BrokenMessage < StandardError

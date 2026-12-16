@@ -58,18 +58,33 @@ module DEBUGGER__
     # Sent on this thread, so that the program cannot end before it is.
     def log tp
       b = tp.binding
-      text = @log_message.gsub(LOG_EXPRESSION) {
+      # Each part in UTF-8, so that parts in other encodings can be joined and sent as JSON.
+      text = Breakpoint.utf8(@log_message).gsub(LOG_EXPRESSION) {
         expr = $~[:expr]
-        begin
-          b.eval(expr).to_s
+        Breakpoint.utf8(begin
+          "#{b.eval(expr)}"
         rescue Exception => e
           # One line: on Ruby 3.1, error_highlight adds the code to the message.
           "#<#{M_CLASS.bind_call(e)}: #{Breakpoint.error_message(e).lines.first&.chomp}>"
-        end
+        end)
       }
       SESSION.logpoint_output self, text
     rescue ThreadError
       # in a signal handler, which cannot take the lock that sending takes
+    end
+
+    # A valid UTF-8 copy of str; the bytes of a binary or broken string are read as UTF-8.
+    def self.utf8 str
+      return str if str.encoding == Encoding::UTF_8 && str.valid_encoding?
+
+      case str.encoding
+      when Encoding::UTF_8, Encoding::BINARY, Encoding::US_ASCII
+        str.dup.force_encoding(Encoding::UTF_8).scrub
+      else
+        str.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+      end
+    rescue EncodingError
+      str.dup.force_encoding(Encoding::UTF_8).scrub
     end
 
     # The program's exception may break its own #message or #to_s.
