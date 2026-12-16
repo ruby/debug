@@ -749,7 +749,14 @@ module DEBUGGER__
           hit_condition, error = dap_hit_condition(spec)
           next error if error
 
-          if bp = SESSION.add_method_breakpoint(m[1], op, method_name, cond: spec['condition'], hit_condition: hit_condition, owner: @sock)
+          bp = if dap_constant_loaded?(m[1])
+                 SESSION.add_method_breakpoint(m[1], op, method_name, cond: spec['condition'], hit_condition: hit_condition, owner: @sock)
+               else
+                 # Pending: enabled by the method_added tracker once the class is loaded.
+                 Session.activate_method_added_trackers
+                 SESSION.add_bp MethodBreakpoint.new(nil, m[1], op, method_name, cond: spec['condition'], hit_condition: hit_condition, owner: @sock)
+               end
+          if bp
             id = @next_dap_breakpoint_id += 1
             @dap_function_breakpoint_ids[bp] = id
             dap_function_breakpoint(bp, id)
@@ -760,6 +767,21 @@ module DEBUGGER__
         send_response req, breakpoints: results
       end
     end
+
+    # Without running the program's code: loading an autoload here can deadlock
+    # with a stopped thread that is loading it, and const_missing is user code too.
+    private def dap_constant_loaded? path
+      path.sub(/\A::/, '').split('::').inject(Object) do |mod, name|
+        return false unless Module === mod && MODULE_CONST_DEFINED.bind_call(mod, name) && !MODULE_AUTOLOAD_P.bind_call(mod, name)
+        MODULE_CONST_GET.bind_call(mod, name)
+      end
+      true
+    end
+
+    # The program can override these on its classes; the reader thread must not run its code.
+    MODULE_CONST_DEFINED = Module.instance_method(:const_defined?)
+    MODULE_AUTOLOAD_P = Module.instance_method(:autoload?)
+    MODULE_CONST_GET = Module.instance_method(:const_get)
 
     private def dap_function_breakpoint(bp, id)
       if bp.enabled?
