@@ -673,6 +673,7 @@ module DEBUGGER__
       #   * break if the path matches to `<path>`. `<path>` can be a regexp with `/regexp/`.
       # * `b[reak] ... log: <message>`
       #   * print `<message>` and continue without stopping. Each `{expr}` in `<message>` is replaced by its value.
+      #   * The console shows it as `DEBUGGER (log@<file>:<line>): <message>`, with where the method is defined for a method.
       #   * Only for a line or a method, and not with `do:` or `pre:`.
       # * `b[reak] if: <expr>`
       #   * break if: `<expr>` is true at any lines.
@@ -2333,7 +2334,10 @@ module DEBUGGER__
       when :suspend_trap
         puts "\nStop by #{args.first}"
       when :logpoint_output
-        puts args[1]
+        bp, text = args
+        path, line = bp.is_a?(LineBreakpoint) ? [bp.path, bp.line] : bp.method&.source_location
+        where = path ? "@#{FrameInfo.pretty_path(path)}:#{line}" : ''
+        puts "DEBUGGER (log#{where}): #{text}"
       end
     end
 
