@@ -368,16 +368,19 @@ module DEBUGGER__
     def readline prompt
       prev_q = nil
       input = nil
+      # An explicit suspend waits for the next client even with skip_bp.
+      keep_suspended = false
 
       # Left by a disconnect while running: the client's queue may be gone already.
       if cmd = @after_disconnect
         @after_disconnect = nil
         return cmd unless KEEP_SUSPENDED.equal?(cmd)
         prev_q = @q_msg
+        keep_suspended = true
       end
 
       loop do
-        input = sock(skip: CONFIG[:skip_bp]) do |s|
+        input = sock(skip: CONFIG[:skip_bp] && !keep_suspended) do |s|
           next unless s
 
           if @repl
@@ -394,6 +397,7 @@ module DEBUGGER__
           }
         end
         break unless KEEP_SUSPENDED.equal?(input)
+        keep_suspended = true
       end
       input ||= 'continue'
 

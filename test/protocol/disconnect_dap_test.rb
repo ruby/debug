@@ -163,6 +163,48 @@ module DEBUGGER__
       end
     end
 
+    # An explicit suspend wins over skip_bp. The delay lets the socket close before the stop reads a command.
+    def test_disconnect_with_suspendDebuggee_stops_a_running_debuggee_with_skip_bp
+      program = <<~RUBY
+         1| DEBUGGER__::CONFIG[:skip_bp] = true
+         2| DEBUGGER__::UI_ServerBase.prepend(Module.new { def readline(prompt); sleep 0.5; super; end })
+         3| loop do
+         4|   puts 'tick'
+         5|   sleep 0.05
+         6| end
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'continue', threadId: 1
+        Timeout.timeout(TIMEOUT_SEC) { sleep 0.01 until ticks > 0 }
+        disconnect_and_close terminateDebuggee: false, suspendDebuggee: true
+
+        sleep 1.0 # for the pause and the delayed stop to take effect
+        stopped_at = ticks
+        sleep 0.5
+        assert_equal stopped_at, ticks
+
+        attach_to_dap_server
+        assert_reattached
+        find_response :event, 'stopped', 'V<D'
+        req_terminate_debuggee
+      end
+    end
+
+    def test_skip_bp_skips_a_breakpoint_after_a_plain_disconnect
+      program = <<~RUBY
+         1| DEBUGGER__::CONFIG[:skip_bp] = true
+         2| STDIN.gets
+         3| binding.break
+         4| puts 'passed the breakpoint'
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'continue', threadId: 1
+        disconnect_and_close terminateDebuggee: false
+        @remote_info.w.puts 'go'
+        assert_equal 'passed the breakpoint', debuggee_output('passed the breakpoint')
+      end
+    end
+
     # A trap handler defers the debugger's pause signal; past the 3 seconds the debugger waits
     # for it, the disconnect is given up and must not act on the next client's stop.
     BUSY_IN_TRAP_PROGRAM = <<~RUBY
