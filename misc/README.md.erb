@@ -539,13 +539,13 @@ Lines from the debugger start with `DEBUGGER`, so they can be told apart from th
 * A relative `FILE` is looked up from the current directory, then from `$LOAD_PATH`. Line breakpoints need the file: a bare line number is an error.
 * `(pending)` after a breakpoint means its file or method is not loaded yet. The breakpoint takes effect when it is loaded.
 * A breakpoint on the `end` line of a method stops when the method returns, after its last line has run.
-* Exit status: when the debugger quits the program at a stop, it is 0. When the program runs to its end, it is the program's own exit status (1 for an uncaught exception, for example).
+* Exit status: when the debugger quits the program at a stop, the program exits as with `exit`, so the status is what its at-exit handlers make of it: 0 for a plain script, but 1 for a minitest test file, for example. When the program runs to its end, it is the program's own exit status (1 for an uncaught exception, for example).
 * Where the debugger would wait for a command, `--batch` takes the next `-e` command instead, and quits the program when none is left. Questions (such as `Really quit?`) take their default answers.
 * Without `rdbg`, give the same options in `RUBY_DEBUG_OPT` to a program that loads `debug` (with `ruby -rdebug`, or `require "debug"` in the program or its test helper):
   ```shell
   RUBY_DEBUG_OPT="--batch --break 'target.rb:2 log: x={x}'" ruby -rdebug target.rb
   ```
-  `require "debug/prelude"` (as in the Gemfile of a Rails app) does not start the debugger until `debugger` is called, so it does not use these options.
+  `require "debug/prelude"` (as in the Gemfile of a Rails app) loads the debugger at the first `debugger` (or `binding.break`) call, and the options take effect from there: breakpoints in code that ran before are not hit, and with `--batch` but no `-e`, that first `debugger` quits the program.
 * `rake test` runs the tests in a child process. `rdbg -c -- rake test` debugs only the `rake` process, so the breakpoints stay `(pending)` and nothing is printed. Run a test file with `rdbg` instead:
   ```shell
   bundle exec rdbg --batch --break 'lib/foo.rb:10 log: x={x}' -- -Ilib -Itest test/foo_test.rb
