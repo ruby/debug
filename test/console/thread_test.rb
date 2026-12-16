@@ -237,6 +237,30 @@ module DEBUGGER__
       end
     end
 
+    # A breakpoint without commands stops the worker; the rest of the enclosing stop's commands run after it.
+    def test_the_enclosing_stops_commands_run_after_a_plain_nested_stop
+      debug_code(<<~RUBY) do
+         1| def work
+         2|   marker = :worker
+         3|   marker
+         4| end
+         5| main_marker = :main
+         6| binding.b(pre: 'p Thread.new { work }.value ;; p defined?(main_marker)')
+         7| :main
+      RUBY
+        type 'b 2'
+        type 'c'
+        assert_line_num 2
+        type 'p Thread.current == Thread.main'
+        assert_line_text(/=> false/)
+        type 'c'
+        assert_line_text(/=> :worker/)
+        assert_line_text(/=> "local-variable"/)
+        assert_line_num 6
+        type 'c'
+      end
+    end
+
     # The evaluating thread compiles code (eval) while the worker's preset command runs in its nested stop.
     def test_a_load_by_the_evaluating_thread_does_not_take_the_nested_stop
       debug_code(<<~RUBY) do
