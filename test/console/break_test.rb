@@ -397,6 +397,42 @@ module DEBUGGER__
     end
   end
 
+  class BreakAtRedefinedMethodTest < ConsoleTestCase
+    def program
+      <<~RUBY
+     1| class A
+     2|   def bar
+     3|     :old
+     4|   end
+     5| end
+     6|
+     7| binding.b
+     8|
+     9| class A
+    10|   def bar
+    11|     :new
+    12|   end
+    13| end
+    14|
+    15| binding.b
+    16| A.new.bar
+      RUBY
+    end
+
+    def test_breakpoint_on_a_redefined_method_stops_with_one_on_the_old_method
+      debug_code(program) do
+        type "c"
+        type "b A#bar"
+        type "c"
+        type "b ::A#bar"
+        type "c"
+        assert_line_text(/Stop by #1  BP - Method  ::A#bar/)
+        assert_line_num 11
+        type "c"
+      end
+    end
+  end
+
   class BreakAtCMethodsTest < ConsoleTestCase
     def program
       <<~RUBY
