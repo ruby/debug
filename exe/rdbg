@@ -6,7 +6,32 @@ config, opt = *DEBUGGER__::Config::parse_argv(ARGV)
 
 # mode is not an actual configuration option
 # it's only used to carry the result of parse_argv here
-case config.delete(:mode)
+mode = config.delete(:mode)
+batch_option = config.delete(:batch_option)
+
+# Say so instead of ignoring options that the mode does not use.
+# RUBY_DEBUG_BATCH in the environment is no option given to this rdbg: ignore it instead.
+case mode
+when :start
+  if config[:open]
+    if config[:batch] && batch_option
+      abort "rdbg: -O (--open) does not use --batch: the attached client reads the commands."
+    end
+    # Also a false RUBY_DEBUG_BATCH (=0): the program should not see it.
+    config.delete(:batch)
+    unset_batch = true
+  end
+when :attach
+  unused = [('--break' if config[:breakpoints]&.any? { |cmd, _| cmd == 'break' }),
+            ('--catch' if config[:breakpoints]&.any? { |cmd, _| cmd == 'catch' }),
+            ('--batch' if batch_option)].compact
+  unless unused.empty?
+    abort "rdbg: -A (--attach) does not use #{unused.join(', ')}: give them to the debuggee instead."
+  end
+  config.delete(:batch)
+end
+
+case mode
 when :start
   require 'rbconfig'
 
@@ -25,6 +50,7 @@ when :start
   added = "-I #{sopath} #{added}" if sopath
   rubyopt = ENV['RUBYOPT']
   env = ::DEBUGGER__::Config.config_to_env_hash(config)
+  env['RUBY_DEBUG_BATCH'] = nil if unset_batch
   if (bps = config[:breakpoints])
     require 'shellwords'
     env['RUBY_DEBUG_OPT'] = [ENV['RUBY_DEBUG_OPT'], Shellwords.join(bps.flat_map { |cmd, arg| ["--#{cmd}", arg] })].compact.join(' ')

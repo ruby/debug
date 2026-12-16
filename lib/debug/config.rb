@@ -76,6 +76,7 @@ module DEBUGGER__
       end
 
       config, _ = *self.class.parse_argv(argv)
+      config.delete(:batch_option)
 
       # apply defaults
       CONFIG_SET.each do |k, config_detail|
@@ -410,6 +411,8 @@ module DEBUGGER__
                         'it takes the next -e command instead; when no -e command is left, it quits the program.',
                         'Questions take their default answers.') do
           config[:batch] = '1'
+          # Not a configuration: tells rdbg that --batch, not RUBY_DEBUG_BATCH, asked for it.
+          config[:batch_option] = true
         end
 
         o.separator ''
