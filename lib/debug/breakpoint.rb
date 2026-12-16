@@ -194,6 +194,8 @@ module DEBUGGER__
 
       def initialize(iseq, event, line)
         @iseq, @event, @line = iseq, event, line
+        # A targeted :line TracePoint also fires in the iseqs nested in its target.
+        @nested = event == :line ? LineBreakpoint.nested_iseqs(iseq, line) : []
         @breakpoints = []
         @tp = TracePoint.new(event) do |tp|
           hits = breakpoints_for_stop(tp)
@@ -218,6 +220,11 @@ module DEBUGGER__
         else
           @tp.enable(target: @iseq)
         end
+      end
+
+      # Whether the hook fires in a frame of iseq.
+      def fires_in?(iseq)
+        iseq.same_iseq?(@iseq) || @nested.any? { |nested| iseq.same_iseq?(nested) }
       end
 
       def remove(bp)
@@ -272,6 +279,8 @@ module DEBUGGER__
 
       @iseq = nil
       @type = nil
+      @also = [] # [[iseq, event], ...] other iseqs that stop on the line
+      @hooks = []
 
       super(cond, command, path, do_enable: false, owner: owner, hit_condition: hit_condition)
       update_key
@@ -298,31 +307,32 @@ module DEBUGGER__
     end
 
     def enabled?
-      !!@hook
+      !@hooks.empty?
     end
 
     def enable
       return unless @iseq
 
       SESSION.synchronize_line_breakpoints do
-        @hook ||= SESSION.add_line_breakpoint_hook(self, @type)
+        if @hooks.empty?
+          @hooks = [[@iseq, @type], *@also].map { |iseq, event| SESSION.add_line_breakpoint_hook(self, iseq, event) }
+        end
       end
     end
 
     def disable
       SESSION.synchronize_line_breakpoints do
-        if @hook
-          SESSION.remove_line_breakpoint_hook(self, @hook)
-          @hook = nil
-        end
+        @hooks.each { |hook| SESSION.remove_line_breakpoint_hook(self, hook) }
+        @hooks = []
       end
     end
 
-    def activate iseq, event, line
+    def activate iseq, event, line, also = []
       @iseq = iseq
       @type = event
       @line = line
       @path = iseq.absolute_path
+      @also = also
 
       update_key
       enable
@@ -335,21 +345,19 @@ module DEBUGGER__
       @pending = false
     end
 
-    def activate_exact iseq, events, line
+    def self.stop_event events
       case
       when events.include?(:RUBY_EVENT_CALL)
         # "def foo" line set bp on the beginning of method foo
-        activate(iseq, :call, line)
+        :call
       when events.include?(:RUBY_EVENT_LINE)
-        activate(iseq, :line, line)
+        :line
       when events.include?(:RUBY_EVENT_RETURN)
-        activate(iseq, :return, line)
+        :return
       when events.include?(:RUBY_EVENT_B_RETURN)
-        activate(iseq, :b_return, line)
+        :b_return
       when events.include?(:RUBY_EVENT_END)
-        activate(iseq, :end, line)
-      else
-        # not activated
+        :end
       end
     end
 
@@ -384,8 +392,20 @@ module DEBUGGER__
       nearest = LineBreakpoint.nearest_iseq(candidates, line, @hook_call)
 
       if nearest
-        activate_exact nearest.iseq, nearest.events, nearest.line
+        (iseq, event), *also = LineBreakpoint.stop_targets(candidates, line, nearest)
+        activate(iseq, event, nearest.line, also) if iseq
       end
+    end
+
+    # The iseqs nested in iseq that contain line.
+    def self.nested_iseqs iseq, line
+      nested = []
+      iseq.each_child do |child|
+        next unless child.first_lineno <= line && line <= child.last_line
+        nested << child
+        nested.concat nested_iseqs(child, line)
+      end
+      nested
     end
 
     # {line => events}, with the lines sorted.
@@ -396,7 +416,8 @@ module DEBUGGER__
 
     # When two iseqs stop on the requested line, as a method and a one-line block
     # in it do, take the inner one (else the one that starts first), so the
-    # choice does not depend on the order the iseqs are visited in.
+    # choice does not depend on the order the iseqs are visited in. A "def" line
+    # keeps the method (see nearest_iseq).
     # A line with no stop (line 0 for the first stop) keeps the first found.
     def self.preferred_on_tie? iseq, other
       first, last = iseq.to_a[4][:code_location].each_slice(2).to_a
@@ -408,6 +429,39 @@ module DEBUGGER__
       return inside if inside || outside
 
       (first <=> other_first) < 0
+    end
+
+    # [[iseq, event], ...] to hook, the outermost first: nearest, and if it is on the
+    # line, every iseq that stops there, as a method and the one-line blocks in it
+    # do. A :line hook covers the iseqs nested in its own, so they are left out,
+    # as are copies of the same code a reload leaves. A "def" line stops on the call only.
+    def self.stop_targets candidates, line, nearest
+      event = stop_event(nearest.events)
+      return [] unless event
+      return [[nearest.iseq, event]] if nearest.line != line || def_line?(nearest.iseq, nearest.events, line)
+
+      exact = candidates.filter_map do |iseq, line_events|
+        events = line_events[line]
+        next unless events && !def_line?(iseq, events, line) && (ev = stop_event(events))
+        first, last = iseq.to_a[4][:code_location].each_slice(2).to_a
+        [iseq, ev, first, last]
+      end
+      exact.sort_by! { |_, _, first, last| [first, last.map(&:-@)] }
+
+      picked = []
+      exact.each do |target|
+        _, _, first, last = target
+        covered = picked.any? { |_, pev, pfirst, plast|
+          (pfirst == first && plast == last) ||
+            (pev == :line && (first <=> pfirst) >= 0 && (last <=> plast) <= 0)
+        }
+        picked << target unless covered
+      end
+      picked.map { |iseq, ev, _, _| [iseq, ev] }
+    end
+
+    private_class_method def self.def_line? iseq, events, line
+      events.include?(:RUBY_EVENT_CALL) && iseq.first_lineno == line
     end
 
     # candidates: [[iseq, line_events], ...]
@@ -434,7 +488,9 @@ module DEBUGGER__
                 nearest.line == iseq.first_line &&
                 events.include?(:RUBY_EVENT_CALL)
             nearest = NearestISeq.new(iseq, nline, events)
-          elsif nline == line && nearest.line == line && LineBreakpoint.preferred_on_tie?(iseq, nearest.iseq)
+          elsif nline == line && nearest.line == line &&
+                !(hook_call && def_line?(nearest.iseq, nearest.events, line)) &&
+                LineBreakpoint.preferred_on_tie?(iseq, nearest.iseq)
             nearest = NearestISeq.new(iseq, nline, events)
           end
         end

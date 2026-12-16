@@ -120,9 +120,9 @@ module DEBUGGER__
       RUBY
     end
 
-    # The breakpoint on line 5 is attached to the ISeq of the script, so the
-    # line event of the block on that line does not trigger it. A step into
-    # the block stops there, without evaluating the condition again.
+    # The breakpoint on line 5 is hooked on the ISeq of the script, and the
+    # hook also fires in the block on that line. A step into the block stops
+    # there by the breakpoint, evaluating the condition once.
     def test_step_into_a_block_on_a_line_whose_breakpoint_is_outside_it
       debug_code program do
         type 'b 5 if: ($hits = ($hits || 0) + 1) > 1'
@@ -131,9 +131,25 @@ module DEBUGGER__
         assert_line_num 2
         type 's'
         assert_line_num 5
+        assert_line_text(/Stop by #0  BP - Line/)
         type 'p $hits'
-        assert_line_text(/=> 1/)
+        assert_line_text(/=> 2/)
         type 'kill!'
+      end
+    end
+
+    def test_step_into_a_block_on_a_line_with_a_breakpoint_stops_once
+      debug_code program do
+        type 'b 5'
+        type 'b 2'
+        type 'c'
+        assert_line_num 5
+        type 'c'
+        assert_line_num 2
+        type 's'
+        assert_line_num 5
+        assert_line_text(/Stop by #0  BP - Line/)
+        type 'c'
       end
     end
   end
