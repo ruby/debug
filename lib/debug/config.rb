@@ -302,21 +302,20 @@ module DEBUGGER__
         o.on('-x FILE', '--init-script=FILE', 'Execute debug command in the FILE.') do |file|
           config[:init_script] = file
         end
-        o.on('--break=BREAKPOINT', 'Set a breakpoint at start, with no stop needed (add -n to run without stopping).',
+        o.on('--break=BREAKPOINT', 'Set a breakpoint at start, and run to it without stopping at the beginning.',
                                    'BREAKPOINT is what `break` takes (e.g. "foo.rb:10 log: x={x}").',
                                    'Can be given more than once, also without rdbg:',
-                                   %q(  RUBY_DEBUG_OPT="-n --break 'foo.rb:10 log: x={x}'" ruby -rdebug/start foo.rb)) do |bp|
+                                   %q(  RUBY_DEBUG_OPT="--break 'foo.rb:10 log: x={x}'" ruby -rdebug/start foo.rb)) do |bp|
           # Not in CONFIG_SET: rdbg passes it on in RUBY_DEBUG_OPT, which needs no separator.
           (config[:breakpoints] ||= []) << ['break', bp]
         end
-        o.on('--catch=EXCEPTION', 'Stop when EXCEPTION is raised, set at start like --break.',
+        o.on('--catch=EXCEPTION', 'Stop when EXCEPTION is raised; set at start and run to it, like --break.',
                                   'EXCEPTION is what `catch` takes (e.g. "RuntimeError do: bt 5").') do |ex|
           (config[:breakpoints] ||= []) << ['catch', ex]
         end
         o.on('--batch', 'Read no input. Where the debugger would read a command, take the -e commands',
-                        'in turn, then quit (as gdb --batch). Without -n, the first stop is at the beginning:',
-                        %q(  rdbg --batch -e 'catch RuntimeError ;; c ;; bt' foo.rb),
-                        'Questions take their default answers.') do
+                        'in turn, then quit (as gdb --batch). Questions take their default answers.',
+                        %q(  rdbg --batch --catch RuntimeError -e 'p x ;; bt' foo.rb)) do
           config[:batch] = '1'
         end
         o.on('--no-rc', 'Ignore ~/.rdbgrc') do

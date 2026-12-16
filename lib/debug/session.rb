@@ -2433,7 +2433,8 @@ module DEBUGGER__
   # boot utilities
 
   def self.setup_initial_suspend
-    if !CONFIG[:nonstop]
+    # --break and --catch say where to stop, as gdb's -ex 'break ...' -ex run.
+    if !CONFIG[:nonstop] && !CONFIG[:breakpoints]
       case
       when CONFIG[:stop_at_load]
         add_line_breakpoint __FILE__, __LINE__ + 1, oneshot: true, hook_call: false
