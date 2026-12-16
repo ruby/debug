@@ -61,9 +61,39 @@ module DEBUGGER__
       end
     end
 
+    # The query compiles the file; a breakpoint set afterwards must wait for the real load,
+    # not take the compiled iseqs, which never run. GC is off to keep them alive.
+    def test_a_breakpoint_set_after_the_query_stops_when_the_file_is_loaded
+      @extra_source = "x = 1\ny = x\n"
+      with_extra_tempfile do |extra|
+        program = <<~RUBY
+          1| a = 1
+          2| load #{extra.path.dump}
+          3| z = 3
+        RUBY
+        run_protocol_scenario program, cdp: false do
+          evaluate_on_debuggee 'GC.disable'
+          assert_equal [1, 2], locations(extra.path, 1, 2)
+
+          bp = send_dap_request('setBreakpoints', source: {path: extra.path}, breakpoints: [{line: 2}]).dig(:body, :breakpoints, 0)
+          assert_equal false, bp[:verified], bp.inspect
+
+          req_continue
+          frame = send_dap_request('stackTrace', threadId: 1, startFrame: 0, levels: 1).dig(:body, :stackFrames, 0)
+          assert_equal [File.realpath(extra.path), 2], [frame.dig(:source, :path), frame[:line]]
+
+          req_terminate_debuggee
+        end
+      end
+    end
+
     def gc_on_debuggee
+      evaluate_on_debuggee 'GC.start; nil'
+    end
+
+    def evaluate_on_debuggee expression
       frame = send_dap_request('stackTrace', threadId: 1, startFrame: 0, levels: 1).dig(:body, :stackFrames, 0, :id)
-      send_dap_request 'evaluate', expression: 'GC.start; nil', frameId: frame, context: 'repl'
+      send_dap_request 'evaluate', expression: expression, frameId: frame, context: 'repl'
     end
 
     def test_a_single_line_and_a_range
