@@ -74,7 +74,8 @@ module DEBUGGER__
   # An object with only write and puts as $stdout, as some loggers and test runners set.
   class StdoutAdapterTest < ConsoleTestCase
     def test_require_and_output_with_an_adapter_as_stdout
-      omit 'forwardable of Ruby < 3.2 calls $stdout.flush while Reline loads' if RUBY_VERSION < '3.2'
+      # debug/color.rb loads irb/color, which loads Reline even with RUBY_DEBUG_NO_RELINE.
+      omit 'forwardable of Ruby < 3.4 calls $stdout.flush while Reline loads' if RUBY_VERSION < '3.4'
 
       program = <<~RUBY
         adapter = Object.new
