@@ -405,7 +405,8 @@ module DEBUGGER__
 
       # A protocol query may have been sent to a different stopped thread.
       # No thread is selected when an evaluation returns after a nested stop.
-      @tc = tc unless ev == :protocol_result && @tc
+      # A thread running an evaluation reports a load or a trace while another thread's stop may be served.
+      @tc = tc unless (ev == :protocol_result && @tc) || ev == :load || ev == :trace
 
       case ev
       when :init
@@ -414,14 +415,14 @@ module DEBUGGER__
       when :load
         iseq, src = ev_args
         on_load iseq, src
-        request_tc :continue
+        tc << :continue
 
       when :trace
         trace_id, msg = ev_args
         if t = @tracers.values.find{|t| t.object_id == trace_id}
           t.puts msg
         end
-        request_tc :continue
+        tc << :continue
 
       when :suspend
         if ev_args.first == :replay

@@ -236,5 +236,40 @@ module DEBUGGER__
         type 'c'
       end
     end
+
+    # The evaluating thread compiles code (eval) while the worker's preset command runs in its nested stop.
+    def test_a_load_by_the_evaluating_thread_does_not_take_the_nested_stop
+      debug_code(<<~RUBY) do
+         1| $go = Queue.new
+         2| def slow
+         3|   $go << 1
+         4|   sleep 0.3
+         5|   eval("1")
+         6|   :slow
+         7| end
+         8| def bfoo
+         9|   x = 1
+        10|   x + 1
+        11| end
+        12| t = Thread.new { Thread.current.name = "B"; $go.pop; bfoo }
+        13| a = 1
+        14| a = 2
+        15| p t.value
+      RUBY
+        type 'b 14'
+        type 'b 9 pre: p sleep(0.6)'
+        type 'c'
+        assert_line_num 14
+        type 'p slow'
+        assert_line_num 9
+        type 'p [:where, Thread.current.name, __method__]'
+        assert_line_text(/\[:where, "B", :bfoo\]/)
+        type 'c'
+        assert_line_text(/=> :slow/)
+        type 'p [:where2, Thread.current.name]'
+        assert_line_text(/\[:where2, nil\]/)
+        type 'c'
+      end
+    end
   end
 end
