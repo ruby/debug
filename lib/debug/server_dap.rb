@@ -711,7 +711,7 @@ module DEBUGGER__
         begin
           path = UI_DAP.local_to_remote_path(requested_path)
           path ? LineBreakpoint.stop_lines(SESSION.resolve_path(path), first - dap_line_base + 1, last - dap_line_base + 1) : []
-        rescue SyntaxError, SystemCallError
+        rescue SyntaxError, SystemCallError, ArgumentError # an unknown encoding in the magic comment
           []
         end
       send_response req, breakpoints: lines.map { |line| {line: line - 1 + dap_line_base} }
