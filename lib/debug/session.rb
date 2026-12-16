@@ -129,7 +129,6 @@ module DEBUGGER__
       @deferred_suspends = []
       @evaluations = [] # running Evaluation, innermost last
       @evaluation_id = 0
-      @evaluation_lock = Mutex.new
       @nested_stop_left = false
       @subsession_id = 0
 
@@ -309,40 +308,41 @@ module DEBUGGER__
     end
 
     # An evaluation running program code in a thread at its stop; depth is the number of stops served when it began.
-    Evaluation = Struct.new(:tc, :id, :depth)
+    Evaluation = Struct.new(:tc, :id, :depth, :finished)
 
     # Registered before the threads restart, so that no stop caused by the evaluation is taken for an earlier one.
+    # Only the session thread replaces the array, never changes it: a signal handler reads it and cannot take a lock.
     def request_evaluation req
-      @evaluation_lock.synchronize{
-        @evaluations << Evaluation.new(@tc, @evaluation_id += 1, @subsession_stack.size)
-      }
+      @evaluations = @evaluations.reject(&:finished) << Evaluation.new(@tc, @evaluation_id += 1, @subsession_stack.size, false)
       request_tc_with_restarted_threads req
+    end
+
+    private def running_evaluations
+      @evaluations.reject(&:finished)
     end
 
     # can be called by other threads, also in a signal handler
     def current_evaluation
-      @evaluations.last&.id
+      running_evaluations.last&.id
     end
 
-    # called by the evaluating thread before it sends the result
+    # called by the evaluating thread before it sends the result, also in a signal handler
     def evaluation_finished tc
-      @evaluation_lock.synchronize{
-        if i = @evaluations.rindex{|e| e.tc == tc}
-          @evaluations.delete_at i
-        end
-      }
+      if e = running_evaluations.reverse_each.find{|ev| ev.tc == tc}
+        e.finished = true
+      end
     end
 
     # Whether the thread runs an evaluation and has not stopped in it.
     private def evaluating? tc
-      e = @evaluation_lock.synchronize{ @evaluations.reverse_each.find{|ev| ev.tc == tc} }
+      e = running_evaluations.reverse_each.find{|ev| ev.tc == tc}
       e && !@subsession_stack.drop(e.depth).include?(tc)
     end
 
     # The evaluation may wait for the stopping thread, so its stop cannot wait until the current stop ends.
     private def stopped_in_evaluation? tc
       return false unless id = tc.stop_evaluation
-      @evaluation_lock.synchronize{ @evaluations.any?{|e| e.id == id} }
+      running_evaluations.any?{|e| e.id == id}
     end
 
     def process_event evt

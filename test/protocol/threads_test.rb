@@ -380,6 +380,33 @@ module DEBUGGER__
     end
   end
 
+  class DAPEvaluateAtPauseTest < ProtocolTestCase
+    PROGRAM = <<~RUBY
+       1| x = 42
+       2| puts 'paused loop'
+       3| loop { sleep 0.01 }
+    RUBY
+
+    # A pause stops the thread in a signal handler, where an evaluation must not take a lock.
+    def test_evaluate_at_a_pause
+      run_protocol_scenario PROGRAM, cdp: false do
+        send_dap_request 'continue', threadId: 1
+        Timeout.timeout(TIMEOUT_SEC) do
+          Thread.pass until @remote_info.debuggee_backlog.any? { |line| line.include?('paused loop') }
+        end
+        send_dap_request 'pause', threadId: 1
+        stopped = find_response :event, 'stopped', 'V<D'
+        main = stopped.dig(:body, :threadId)
+
+        evaluated = send_dap_request 'evaluate', expression: 'x + 1', context: 'repl'
+        assert_equal '43', evaluated.dig(:body, :result)
+        assert_equal true, send_dap_request('stackTrace', threadId: main, levels: 1).fetch(:success)
+
+        req_terminate_debuggee
+      end
+    end
+  end
+
   class DAPAttachToStoppedWorkerTest < ProtocolTestCase
     PROGRAM = <<~RUBY
        1| worker = Thread.new do
