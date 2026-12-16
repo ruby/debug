@@ -36,6 +36,7 @@ module DEBUGGER__
 
     # boot setting
     nonstop:             ['RUBY_DEBUG_NONSTOP',     "BOOT: Nonstop mode",                                                :bool, "false"],
+    batch:               ['RUBY_DEBUG_BATCH',       "BOOT: Batch mode: read no input; take the -e commands instead, then quit", :bool, "false"],
     stop_at_load:        ['RUBY_DEBUG_STOP_AT_LOAD',"BOOT: Stop at just loading location",                               :bool, "false"],
     init_script:         ['RUBY_DEBUG_INIT_SCRIPT', "BOOT: debug command script path loaded at first stop"],
     commands:            ['RUBY_DEBUG_COMMANDS',    "BOOT: debug commands invoked at first stop. Commands should be separated by `;;`"],
@@ -311,6 +312,12 @@ module DEBUGGER__
         o.on('--catch=EXCEPTION', 'Stop when EXCEPTION is raised, set at start like --break.',
                                   'EXCEPTION is what `catch` takes (e.g. "RuntimeError do: bt 5").') do |ex|
           (config[:breakpoints] ||= []) << ['catch', ex]
+        end
+        o.on('--batch', 'Read no input. Where the debugger would read a command, take the -e commands',
+                        'in turn, then quit (as gdb --batch). Without -n, the first stop is at the beginning:',
+                        %q(  rdbg --batch -e 'catch RuntimeError ;; c ;; bt' foo.rb),
+                        'Questions take their default answers.') do
+          config[:batch] = '1'
         end
         o.on('--no-rc', 'Ignore ~/.rdbgrc') do
           config[:no_rc] = true

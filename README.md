@@ -521,6 +521,7 @@ config set no_color true
 
 * BOOT
   * `RUBY_DEBUG_NONSTOP` (`nonstop`): Nonstop mode (default: false)
+  * `RUBY_DEBUG_BATCH` (`batch`): Batch mode: read no input; take the -e commands instead, then quit (default: false)
   * `RUBY_DEBUG_STOP_AT_LOAD` (`stop_at_load`): Stop at just loading location (default: false)
   * `RUBY_DEBUG_INIT_SCRIPT` (`init_script`): debug command script path loaded at first stop
   * `RUBY_DEBUG_COMMANDS` (`commands`): debug commands invoked at first stop. Commands should be separated by `;;`
@@ -946,6 +947,10 @@ Debug console mode:
                                        RUBY_DEBUG_OPT="-n --break 'foo.rb:10 log: x={x}'" ruby -rdebug/start foo.rb
         --catch=EXCEPTION            Stop when EXCEPTION is raised, set at start like --break.
                                      EXCEPTION is what `catch` takes (e.g. "RuntimeError do: bt 5").
+        --batch                      Read no input. Where the debugger would read a command, take the -e commands
+                                     in turn, then quit (as gdb --batch). Without -n, the first stop is at the beginning:
+                                       rdbg --batch -e 'catch RuntimeError ;; c ;; bt' foo.rb
+                                     Questions take their default answers.
         --no-rc                      Ignore ~/.rdbgrc
         --no-color                   Disable colorize
         --no-sigint-hook             Disable to trap SIGINT

@@ -249,4 +249,72 @@ module DEBUGGER__
       end
     end
   end
+
+  class BatchOptionTest < ConsoleTestCase
+    # stdin stays open: batch mode must end without reading it.
+    def run_batch program, options
+      Tempfile.create(['batch', '.rb']) do |f|
+        f.write program
+        f.close
+        # Other console tests leave RUBY_DEBUG_TEST_UI set, which adds INTERNAL_INFO lines.
+        IO.popen({'RUBY_DEBUG_TEST_UI' => nil}, "#{RDBG_EXECUTABLE} #{options} -- #{f.path}", 'r+', err: [:child, :out]) do |io|
+          Timeout.timeout(TIMEOUT_SEC) { io.read }
+        rescue Timeout::Error
+          Process.kill(:KILL, io.pid)
+          flunk 'rdbg --batch did not end'
+        end
+      end
+    end
+
+    def test_batch_takes_e_commands_at_a_stop_then_quits
+      out = run_batch(<<~RUBY, "--batch -n --catch RuntimeError -e 'p x ;; bt 1'")
+        x = 1
+        begin; raise 'boom'; rescue; end
+        puts :after_rescue
+      RUBY
+      assert_match(/\(rdbg:batch\) p x\s+=> 1\s+\(rdbg:batch\) bt 1\s+=>#0/, out)
+      assert_match(/\(rdbg:batch\) quit\s+Really quit\? \[Y\/n\] \(batch: default\)/, out)
+      assert_not_match(/^after_rescue$/, out)
+    end
+
+    def test_batch_runs_debugger_do_and_ends_at_a_plain_debugger
+      out = run_batch(<<~RUBY, "--batch -n")
+        x = 1
+        debugger do: 'p x'
+        puts :after_do
+        debugger
+        puts :after_plain
+      RUBY
+      assert_match(/=> 1\s+after_do/, out)
+      assert_match(/\(rdbg:batch\) quit/, out)
+      assert_not_match(/^after_plain$/, out)
+    end
+
+    def test_batch_without_a_stop_runs_to_the_end
+      out = run_batch(<<~RUBY, "--batch -n")
+        puts :at_the_end
+      RUBY
+      assert_match(/^at_the_end$/, out)
+      assert_not_match(/rdbg:batch/, out)
+    end
+
+    # As gdb --batch -ex 'catch throw' -ex run -ex 'print x': the first stop is before the program runs.
+    def test_batch_takes_e_commands_from_the_beginning
+      out = run_batch(<<~RUBY, "--batch -e 'catch RuntimeError ;; c ;; p x'")
+        x = 1
+        begin; raise 'boom'; rescue; end
+        puts :after_rescue
+      RUBY
+      assert_match(/\(rdbg:batch\) catch RuntimeError\s.*\(rdbg:batch\) c\s.*Stop by #0  BP - Catch  "RuntimeError"\s+\(rdbg:batch\) p x\s+=> 1\s+\(rdbg:batch\) quit/m, out)
+      assert_not_match(/^after_rescue$/, out)
+    end
+
+    def test_batch_alone_ends_at_the_beginning
+      out = run_batch(<<~RUBY, "--batch")
+        puts :at_the_end
+      RUBY
+      assert_match(/\(rdbg:batch\) quit/, out)
+      assert_not_match(/^at_the_end$/, out)
+    end
+  end
 end
