@@ -106,5 +106,30 @@ module DEBUGGER__
         type 'c'
       end
     end
+
+    # The debugger wraps such a method; the wrapper's place is not the method's.
+    def test_method_log_on_a_c_method_and_an_attr_reader
+      program = <<~RUBY
+         1| class Foo
+         2|   attr_reader :v
+         3| end
+         4| x = 0
+         5| 'a'.upcase
+         6| Foo.new.v
+         7| a = 1
+      RUBY
+      debug_code(program) do
+        type 'break 4'
+        type 'c'
+        type 'break String#upcase log: up'
+        assert_line_text(/BP - Method  String#upcase log: up/)
+        type 'break Foo#v log: v'
+        type 'break 7'
+        type 'c'
+        assert_line_text([/DEBUGGER \(log\): up\r?\n/, /DEBUGGER \(log@\S+:2\): v\r?\n/])
+        assert_line_num 7
+        type 'c'
+      end
+    end
   end
 end

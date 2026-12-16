@@ -800,7 +800,7 @@ module DEBUGGER__
     private def dap_function_breakpoint(bp, id)
       if bp.enabled?
         res = {id: id, verified: true}
-        path, line = bp.method&.source_location
+        path, line = bp.source_location
         if line && (local_path = UI_DAP.remote_to_local_path(path))
           res[:source] = {name: File.basename(local_path), path: local_path}
           res[:line] = line - 1 + dap_line_base
@@ -843,7 +843,7 @@ module DEBUGGER__
       when :logpoint_output
         bp, text = args
         body = {category: 'console', output: "#{text}\n"}
-        path, line = bp.is_a?(LineBreakpoint) ? [bp.path, bp.line] : bp.method&.source_location
+        path, line = bp.is_a?(LineBreakpoint) ? [bp.path, bp.line] : bp.source_location
         if path && (local_path = UI_DAP.remote_to_local_path(path))
           body[:source] = {name: File.basename(local_path), path: local_path}
           body[:line] = line - 1 + dap_line_base
