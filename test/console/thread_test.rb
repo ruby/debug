@@ -206,6 +206,79 @@ module DEBUGGER__
     end
   end
 
+  class ThreadEndInCommandTest < ConsoleTestCase
+    include BusyWorkerHelper
+    def program
+      <<~RUBY
+       1| worker = Thread.new { n = 0; loop { n += 1 } }
+       2| sleep 0.1
+       3| binding.b
+       4| worker.kill
+      RUBY
+    end
+
+    # The session must not wait for a reply from a thread that ended.
+    def test_a_thread_ending_in_an_evaluation
+      debug_code(program) do
+        type 'c'
+        assert_line_num 3
+        wait_for_the_busy_worker
+        type 'thread 1'
+        assert_line_text(/--> #1/)
+        type 'p Thread.current.kill'
+        assert_line_text(/ended before it replied/)
+        type 'p 1+1'
+        assert_line_text(/=> 2/)
+        type 'c'
+      end
+    end
+  end
+
+  class ThreadEndAtItsStopTest < ConsoleTestCase
+    def program
+      <<~RUBY
+       1| worker = Thread.new do
+       2|   a = 1
+       3| end
+       4| worker.join
+       5| b = 2
+       6| b
+      RUBY
+    end
+
+    # The stop of a thread that ended ends too: the threads run again.
+    def test_a_thread_ending_at_its_stop
+      debug_code(program) do
+        type 'b 2'
+        type 'b 6'
+        type 'c'
+        assert_line_num 2
+        type 'p Thread.current.kill'
+        assert_line_text(/ended before it replied/)
+        assert_line_num 6
+        type 'c'
+      end
+    end
+
+    # The selected thread ends while the prompt waits: its stop ends, and the command typed is not run.
+    def test_a_thread_ending_at_a_prompt
+      debug_code(program) do
+        type 'b 2'
+        type 'b 6'
+        type 'c'
+        assert_line_num 2
+        # The killer sleeps before the evaluation ends; its line has no line event after the sleep, which the stopper would pause.
+        type 'p (Thread.new(Thread.current) { |w| sleep 0.5; w.kill }; sleep 0.1; :killer)'
+        assert_line_text(/=> :killer/)
+        @scenario.push(Proc.new { sleep 1 })
+        type 'p :not_run'
+        assert_line_text(/dead> ended\./)
+        assert_line_num 6
+        type 'c'
+      end
+    end
+  end
+
   class StopInEvaluationTest < ConsoleTestCase
     def program
       <<~RUBY
