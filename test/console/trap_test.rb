@@ -54,9 +54,9 @@ module DEBUGGER__
         type 'b 5'
         type 'c'
         assert_line_text(/Stop by SIGINT/)
-        # Not `p`: pp may require a library on its first use, which a trap handler cannot.
-        type 'puts x + 1'
-        assert_line_text(/\b43\b/)
+        # pp requires io/console on its first use unless given a width, which a trap handler cannot.
+        type 'p x + 1'
+        assert_line_text(/=> 43/)
         assert_no_line_text(/DEBUGGER Exception/)
         type 'c'
         assert_line_num 5
