@@ -63,6 +63,7 @@ With kills (`kill`), each found in a few steps:
 
 - Steps. A step ends a wait as `:continue` does; the stop it leads to is a new stop.
 - The IRB console: it evaluates in the session thread, which takes no event meanwhile. It resumes the pauses it knows of first; a thread that the stopper caught just before is left paused until the evaluation ends.
+- Line events inside the debugger. A thread stops in a trap handler outside any TracePoint, so the stopper sees the lines of the debugger's own code while the thread waits there. The model takes a command and marks the thread as running it in one step; on rdbg a line between the two let the stopper pause a thread that ran a command, and the session waited for its reply for ever. A random stress driver found it (2 hangs in 60 runs); `@executing` is now set before the thread runs again.
 
 ## Tested on rdbg
 

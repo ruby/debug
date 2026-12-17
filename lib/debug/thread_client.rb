@@ -925,13 +925,14 @@ module DEBUGGER__
           # pp [self, cmds: cmds]
 
           break unless cmds
+          # Set before the thread runs again: a thread suspended in a trap handler has line events here,
+          # which the thread stopper would take for a pause. Restored when the wait ends (see #suspend).
+          @executing = true
         ensure
           set_mode :running
         end
 
         cmd, *args = *cmds
-        # Restored when the wait ends (see #suspend), also after a step.
-        @executing = true
 
         case cmd
         when :continue
