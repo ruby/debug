@@ -988,7 +988,7 @@ module DEBUGGER__
         tid = req.dig('arguments', 'threadId')
 
         if tc = find_waiting_tc(tid)
-          tc << [:dap, :backtrace, req]
+          request_tc [:dap, :backtrace, req], tc
         else
           fail_response req
         end
@@ -996,7 +996,7 @@ module DEBUGGER__
         tid = req.dig('arguments', 'threadId')
 
         if tc = find_waiting_tc(tid)
-          tc << [:dap, :exception_info, req]
+          request_tc [:dap, :exception_info, req], tc
         else
           fail_response req
         end
@@ -1005,7 +1005,7 @@ module DEBUGGER__
         if frame = dap_references.frame(frame_id)
           tid, fid = frame
           if tc = find_waiting_tc(tid)
-            tc << [:dap, :scopes, req, fid]
+            request_tc [:dap, :scopes, req, fid], tc
           else
             fail_response req
           end
@@ -1050,7 +1050,7 @@ module DEBUGGER__
             tid, fid = dap_references.frame(frame_id)
 
             if tc = find_waiting_tc(tid)
-              tc << [:dap, :scope, req, fid]
+              request_tc [:dap, :scope, req, fid], tc
             else
               fail_response req
             end
@@ -1059,7 +1059,7 @@ module DEBUGGER__
             tid, object = ref[1], ref[2]
 
             if tc = find_waiting_tc(tid)
-              tc << [:dap, :variable, req, object]
+              request_tc [:dap, :variable, req, object], tc
             else
               fail_response req
             end
@@ -1122,7 +1122,7 @@ module DEBUGGER__
         return fail_response req, message: 'Completion column splits a UTF-16 character' unless prefix.valid_encoding?
 
         line_offset = lines.take(line_index).sum { |previous| previous.encode(Encoding::UTF_16LE).bytesize / 2 + 1 }
-        tc << [:dap, :completions, req, fid, prefix.encode(Encoding::UTF_8), line_offset + column_offset]
+        request_tc [:dap, :completions, req, fid, prefix.encode(Encoding::UTF_8), line_offset + column_offset], tc
       else
         if respond_to? mid = "custom_dap_request_#{req['command']}"
           __send__ mid, req
@@ -1203,7 +1203,6 @@ module DEBUGGER__
           @ui.respond req, result
         end
       when :evaluate
-        stop_all_threads
         message = result.delete :message
         if message
           @ui.respond req, success: false, message: message
@@ -1469,7 +1468,6 @@ module DEBUGGER__
         end
 
         evaluated = evaluate_result(result)
-        SESSION.evaluation_finished self
         event! :protocol_result, :evaluate, req, message: message, tid: self.id, **evaluated
 
       when :completions
