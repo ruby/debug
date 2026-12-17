@@ -21,8 +21,8 @@ Gem::Specification.new do |spec|
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
     `git ls-files -z`.split("\x0").reject do |f|
       (f == __FILE__) || f.match(%r{\A(?:(?:bin|test|spec|features)/|\.(?:git|travis|circleci)|appveyor)}) ||
-        # Development notes, and a tool for developing the DAP server.
-        %w[TODO.md dap-conformance.md misc/dap-client.rb].include?(f)
+        # Development notes, tools and models.
+        f.start_with?('misc/')
     end
   end
   spec.bindir        = "exe"

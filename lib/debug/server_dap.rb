@@ -200,7 +200,7 @@ module DEBUGGER__
              supportsBreakpointLocationsRequest: true,
              supportSuspendDebuggee: true,
 
-             ## Not for now: see "Not supported for now" in dap-conformance.md
+             ## Not for now: see "Not supported for now" in misc/dap-conformance.md
              # supportsSetVariable:
              # supportsSetExpression:
              # supportsSingleThreadExecutionRequests:

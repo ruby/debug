@@ -5,7 +5,7 @@
 The reference is the DAP schema, `debugAdapterProtocol.json` (the protocol
 tests download it into the repository root; it is not checked in),
 particularly `StackTraceArguments` and `StackTraceResponse`. The adapter
-processes the request and result in [server_dap.rb](lib/debug/server_dap.rb).
+processes the request and result in [server_dap.rb](../lib/debug/server_dap.rb).
 
 | Case | Actual before the fix | Expected |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ processes the request and result in [server_dap.rb](lib/debug/server_dap.rb).
 | `totalFrames` with skipped frames | Counts all captured frames | Counts all visible frames |
 | Repeated or overlapping requests while stopped | Assigns new IDs to the same frames | Reuses IDs for the same thread and frame |
 
-[`call_stack_with_skip_dap_test.rb`](test/protocol/call_stack_with_skip_dap_test.rb)
+[`call_stack_with_skip_dap_test.rb`](../test/protocol/call_stack_with_skip_dap_test.rb)
 uses the existing socket-based DAP harness to check unpaged results, positive
 and zero page sizes, and an out-of-range offset against a stack with a skipped
 frame. The 1,000-frame fallback was identified in source inspection. The raw
@@ -111,7 +111,7 @@ the `variables` context. An invalid frame ID or a missing or non-string
 expression returns a failed response.
 The regression test compares top-level evaluation with evaluation of a method
 local and checks the existing hover behavior. Cross-thread evaluation is
-covered in [the thread routing tests](test/protocol/threads_test.rb).
+covered in [the thread routing tests](../test/protocol/threads_test.rb).
 
 ## Unsupported requests
 
