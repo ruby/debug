@@ -226,6 +226,8 @@ module DEBUGGER__
       debug_event(ev, args)
       @q_evt << [self, @output, ev, generate_info, *args]
       @output = []
+    rescue ClosedQueueError
+      # The debugger was detached meanwhile (the parent after a fork): this thread's wait ends as its queue is closed.
     end
 
     ## events

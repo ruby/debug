@@ -187,4 +187,42 @@ module DEBUGGER__
       end
     end
   end
+
+  class ForkInEvaluationTest < ConsoleTestCase
+    def program
+      <<~RUBY
+         1| q = Queue.new
+         2| worker = Thread.new do
+         3|   q.pop
+         4|   a = 1
+         5|   a
+         6| end
+         7| waker = Object.new
+         8| waker.define_singleton_method(:inspect) { q << 1; sleep 0.5; 'waker' }
+         9| binding.b
+        10| x = 10
+        11| x
+      RUBY
+    end
+
+    # The worker stops during `info` and its stop waits; a child forked meanwhile has no worker.
+    # The parent, detached, must finish the evaluation that forked.
+    def test_a_child_forked_in_an_evaluation_drops_the_stops_of_other_threads
+      debug_code(program, remote: false) do
+        type 'b 4'
+        type 'b 11'
+        type 'config fork_mode = child'
+        type 'c'
+        assert_line_num 9
+        type 'info'
+        assert_line_text(/waker = waker/)
+        type 'p fork ? :parent : :child'
+        assert_line_text(/=> :child/)
+        type 'c'
+        assert_line_num 11
+        assert_no_line_text(/ClosedQueueError|DEBUGGER Exception/)
+        type 'c'
+      end
+    end
+  end
 end
