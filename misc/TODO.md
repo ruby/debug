@@ -8,16 +8,35 @@
   then. A thread killed meanwhile gets a prompt whose commands nobody reads,
   and a child forked right after a stop ends can inherit a stop of a thread
   it does not have. Both look rare; not reproduced.
-* Found by the TLA+ model of the thread control (misc/tla/), not
-  reproduced on rdbg; both windows are narrow:
+* Found by the TLA+ model of the thread control (misc/tla/thread-control/).
+  Both windows are narrow, but a debugger used often enough hits them.
+  Reproduced on 1.12.0 with a `sleep` put into the window:
   - Switching to a thread that the thread stopper has just caught, before
     it checks `stopping_threads?` (thread_client.rb:363), then `p x`: the
     restart lets the thread leave its pause, and the `:eval` waits in the
-    queue of a running thread; no result comes.
-  - A SIGURG (DAP pause) that reaches main between `evaluation_finished` and
-    `event! :result`, while another thread's stop nested in that evaluation
-    is served: the trap stop is deferred, the session waits for main's
-    result and main for its stop to be served.
+    queue of a running thread. With `sleep 3` before that check and a
+    busy worker thread, `c` (stops at `binding.b`), `thread 1`, `p 1+1`:
+
+        (rdbg) p 1+1     # no reply; `info` gets none either
+
+    Expected: `=> 2`, evaluated in the worker.
+  - A SIGURG (DAP or remote pause) that reaches main between
+    `evaluation_finished` and `event! :result` (thread_client.rb:1132),
+    while another thread's stop nested in that evaluation is served: if the
+    session takes the trap stop while it waits for another event, the stop
+    is deferred; the session then waits for main's result and main for its
+    stop to be served. With `sleep 4` between the two lines, `rdbg -O` and
+    `rdbg -A`: `b 3`, `b 9`, `c`, `p work` (a thread stops at line 3),
+    SIGURG, `info`, `c`:
+
+        (rdbg:remote) c  # no prompt; `info` gets no reply, main never resumes
+
+    Expected: the SIGURG stop is served after the nested stop ends.
+    Without the `info`, the session takes the trap stop after the nested
+    stop ends and serves it.
+* At a stop by SIGURG, `info` shows `%self = #<ThreadError: can't be called
+  from trap context> rescued during inspection` for each variable. The stop
+  runs in the trap handler; what takes a lock there is not checked yet.
 * A pending method breakpoint on a class made with `Child = Class.new(Base)`
   never resolves when the method is inherited: no `method_added` and no
   class body end happen for `Child`. `Module#const_added` (Ruby 3.2+) would
