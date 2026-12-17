@@ -1950,9 +1950,14 @@ module DEBUGGER__
 
       # The user may have switched to another thread; the stop served here ends anyway.
       served_tc << :continue if served_tc != @tc
-      # A paused thread taking a command must not be resumed again as a pause.
-      @tc.stop_handled
-      request_tc type if type
+      # A thread waiting at an enclosing stop stays there, as when no thread was switched to.
+      if served_tc != @tc && @subsession_stack.include?(@tc)
+        @ui.puts "The selected thread stays at its enclosing stop; the step was not taken." if type != :continue
+      else
+        # A paused thread taking a command must not be resumed again as a pause.
+        @tc.stop_handled
+        request_tc type if type
+      end
       @tc = nil
     rescue Exception => e
       STDERR.puts PP.pp([e, e.backtrace], ''.dup)

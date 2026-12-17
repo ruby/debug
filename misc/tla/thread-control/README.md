@@ -18,7 +18,7 @@ The session thread and the thread clients hand stops, pauses, evaluations and th
 Switches in the model:
 
 - `AvoidF1` / `AvoidF2`: forbid the thread switch that leads to F1 / F2, so that the search can go past them.
-- `Fix2`: the fix for F2.
+- `Fix2`: the fix for F2, as in the code since it was fixed; FALSE gives the code of 1.12.0.
 
 ## Results (model at 69d7b46, v1.12.0; TLC 2026-12-16)
 
@@ -32,7 +32,7 @@ Switches in the model:
 | `sig` | `small-noF12`, 1 SIGURG pause and 1 user trap handler | F3 (deadlock, 68 steps), after 14,379,925 states |
 
 - F1: switching to a thread that the stopper has just caught, before it checks `stopping_threads?`, then an evaluation: the thread leaves its pause and runs, and the `:eval` waits in its queue. Not reproduced on rdbg (narrow window). See misc/TODO.md.
-- F2: switching to the outer thread of a nested stop, then `c`: that thread leaves its own stop while the session still counts it as stopped. Reproduced on rdbg 1.12.0. See misc/TODO.md.
+- F2: switching to the outer thread of a nested stop, then `c`: that thread leaves its own stop while the session still counts it as stopped. Reproduced on rdbg 1.12.0. Fixed: leaving a nested stop sends nothing to a selected thread still in the stack (`Fix2`; `ThreadSwitchToEnclosingStopTest` in test/console/thread_test.rb).
 - F3: a SIGURG that reaches main between `evaluation_finished` and `event! :result`, while a stop nested in that evaluation is served: the trap stop is deferred, and the session and main wait for each other. Not reproduced on rdbg (narrow window). See misc/TODO.md.
 
 ## Corrections to the model
@@ -48,3 +48,4 @@ Kept so that they are not made again:
 - `sig` with F3 avoided: whether a stop outside a TracePoint (a SIGURG trap) can leave an outer wait behind, as the false deadlock above did.
 - 3 threads, nesting depth 3.
 - Fixes for F1 and F3.
+- `Fix2 = TRUE` in the configurations other than `small-noF1-fix2`.
