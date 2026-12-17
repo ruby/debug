@@ -204,6 +204,60 @@ module DEBUGGER__
         type 'c'
       end
     end
+
+    # The worker ends before its deferred stop is served: no prompt is given for it.
+    def test_a_deferred_stop_of_a_thread_that_ended_is_dropped
+      debug_code(program) do
+        type 'b 4'
+        type 'c'
+        assert_line_num 9
+        type 'info'
+        assert_line_text(/waker = waker/)
+        type 'p worker.kill.class'
+        assert_line_text(/=> Thread/)
+        type 'c'
+      end
+    end
+  end
+
+  class ThreadEndWithAKeptReplyTest < ConsoleTestCase
+    include BusyWorkerHelper
+
+    def program
+      <<~RUBY
+       1| def work
+       2|   a = 1
+       3|   a
+       4| end
+       5| $worker = Thread.new { n = 0; loop { n += 1 } }
+       6| sleep 0.1
+       7| binding.b
+       8| $worker.kill
+      RUBY
+    end
+
+    # The worker's reply comes while a stop is nested above; the worker ends before that stop ends.
+    def test_a_kept_reply_of_a_thread_that_ended
+      debug_code(program) do
+        type 'b 2'
+        type 'c'
+        assert_line_num 7
+        wait_for_the_busy_worker
+        type 'thread 1'
+        assert_line_text(/--> #1/)
+        type 'p (Thread.new { work }; sleep 0.5; :reply)'
+        assert_line_num 2
+        @scenario.push(Proc.new { sleep 1 })
+        type 'p $worker.kill.class'
+        assert_line_text(/=> Thread/)
+        type 'c'
+        assert_line_text(/=> :reply/)
+        assert_line_text(/dead> ended\./)
+        type 'p Thread.current == Thread.main'
+        assert_line_text(/=> true/)
+        type 'c'
+      end
+    end
   end
 
   class ThreadEndInCommandTest < ConsoleTestCase
