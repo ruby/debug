@@ -1,0 +1,370 @@
+---------------------------- MODULE ThreadActors ----------------------------
+(***************************************************************************)
+(* An actor-style design of the thread control of ruby/debug.             *)
+(*                                                                         *)
+(* The session actor owns every piece of control state.  A thread only     *)
+(* keeps its own call stack: it tells the session where it waits by an     *)
+(* event, and a wait ends only by a command from the session.  No thread   *)
+(* reads the session's state to decide; the thread stopper (a TracePoint,  *)
+(* one switch for the process) is only a hint: a thread it catches always  *)
+(* reports a pause, and the session answers it.                            *)
+(*                                                                         *)
+(* A thread step reads or writes shared state (a queue, the stopper) once. *)
+(* A session step handles one event or one user command atomically: the   *)
+(* session's state is its own, and its sends only add to queues.          *)
+(***************************************************************************)
+EXTENDS Naturals, Sequences, FiniteSets, TLC
+
+CONSTANTS Threads,    \* debuggee threads
+          Main,       \* the thread that runs trap handlers
+          NoThread,
+          NBp,        \* breakpoint hits
+          NLoad,      \* script loads (the session continues them at once)
+          NEval,      \* eval commands
+          NQuery,     \* query commands (no thread restarted)
+          NInspect,   \* inspections (bt, info, outline): the threads run, but their stops are deferred
+          NPause,     \* pause requests from a client (SIGURG to Main)
+          NUtrap,     \* user trap handlers that may hit a breakpoint
+          NSwitch     \* thread switches
+
+VARIABLES th,      \* [Threads -> [pc, stack, inH]]
+          s,       \* the session actor's state
+          qevt,    \* events to the session: [tc, ev, k]
+          qcmd,    \* each thread's commands: "continue", "query", "eval"
+          stopper, \* the thread stopper enabled?
+          sig,     \* SIGURG pending for Main
+          bud      \* remaining budgets
+
+vars == <<th, s, qevt, qcmd, stopper, sig, bud>>
+
+-----------------------------------------------------------------------------
+Last(q) == q[Len(q)]
+Front(q) == SubSeq(q, 1, Len(q) - 1)
+InSeq(x, q) == \E i \in 1..Len(q) : q[i] = x
+Count(q, x) == Len(SelectSeq(q, LAMBDA y : y = x))
+
+\* A frame on a thread's stack: a wait (k: why it stopped) or a trap handler.
+Frame(kind, k, ret, inTP) == [kind |-> kind, k |-> k, ret |-> ret, inTP |-> inTP]
+Stop(t, l) == [t |-> t, lvl |-> l]
+
+Init ==
+  /\ th = [t \in Threads |-> [pc |-> "run", stack |-> <<>>, inH |-> FALSE]]
+  /\ s = [mode |-> "pop",                        \* "pop": takes events; "cmd": at a prompt
+          sw |-> [t \in Threads |-> <<>>],       \* the waits of each thread it knows of
+          busy |-> [t \in Threads |-> <<>>],     \* commands sent and not replied: [k, d (stop depth), lvl (wait it was sent to)]
+          stops |-> <<>>,                        \* the stops served, nested: [t, lvl]
+          pend |-> <<>>,                         \* replies to wait for their stop to be on top again
+          deferred |-> <<>>,                     \* threads whose stop waits to be served
+          sel |-> NoThread]                      \* the selected thread (@tc)
+  /\ qevt = <<>>
+  /\ qcmd = [t \in Threads |-> <<>>]
+  /\ stopper = FALSE
+  /\ sig = 0
+  /\ bud = [bp |-> NBp, load |-> NLoad, eval |-> NEval, query |-> NQuery, inspect |-> NInspect,
+            pause |-> NPause, utrap |-> NUtrap, switch |-> NSwitch]
+
+-----------------------------------------------------------------------------
+(* Threads *)
+
+Pc(t) == th[t].pc
+Top(t) == th[t].stack[Len(th[t].stack)]
+UserPc(t) == Pc(t) \in {"run", "eval"}
+HandlerPc(t) == Pc(t) \in {"h_trap", "h_user"}
+
+\* Code run inside a TracePoint block fires no TracePoint; an eval runs with allow_reentry.
+CtxInTP(t) == ~UserPc(t) /\ th[t].stack # <<>> /\ Top(t).inTP
+
+TUnchanged == UNCHANGED <<s, qevt, qcmd, stopper, sig, bud>>
+
+\* Push a wait and tell the session, in one step (the push is local).
+StopAs(t, k, inTP, ret) ==
+  /\ th' = [th EXCEPT ![t].stack = Append(@, Frame("wait", k, ret, inTP)), ![t].pc = "w_pop"]
+  /\ qevt' = Append(qevt, [tc |-> t, ev |-> "stop", k |-> k])
+
+BpHit(t) ==
+  /\ UserPc(t) /\ bud.bp > 0
+  /\ StopAs(t, "bp", TRUE, Pc(t))
+  /\ bud' = [bud EXCEPT !.bp = @ - 1]
+  /\ UNCHANGED <<s, qcmd, stopper, sig>>
+
+Load(t) ==
+  /\ UserPc(t) /\ bud.load > 0
+  /\ StopAs(t, "load", TRUE, Pc(t))
+  /\ bud' = [bud EXCEPT !.load = @ - 1]
+  /\ UNCHANGED <<s, qcmd, stopper, sig>>
+
+\* The thread stopper catches a thread in user code, not in an eval (a command it runs)
+\* and not in a TracePoint block.
+Line(t) ==
+  /\ stopper
+  /\ Pc(t) = "run" \/ (HandlerPc(t) /\ ~Top(t).inTP)
+  /\ StopAs(t, "pause", TRUE, Pc(t))
+  /\ UNCHANGED <<s, qcmd, stopper, sig, bud>>
+
+\* Waiting on its queue.
+WPop(t) ==
+  /\ Pc(t) = "w_pop" /\ qcmd[t] # <<>>
+  /\ LET c == Head(qcmd[t]) IN
+       th' = [th EXCEPT ![t].pc = CASE c = "continue" -> "ret"
+                                    [] c = "query"    -> "q_send"
+                                    [] c = "eval"     -> "eval"]
+  /\ qcmd' = [qcmd EXCEPT ![t] = Tail(@)]
+  /\ UNCHANGED <<s, qevt, stopper, sig, bud>>
+
+Reply(t) ==
+  /\ qevt' = Append(qevt, [tc |-> t, ev |-> "reply", k |-> "none"])
+  /\ th' = [th EXCEPT ![t].pc = "w_pop"]
+
+QSend(t) == Pc(t) = "q_send" /\ Reply(t) /\ UNCHANGED <<s, qcmd, stopper, sig, bud>>
+EvDone(t) == Pc(t) = "eval" /\ th' = [th EXCEPT ![t].pc = "ev_send"] /\ TUnchanged
+EvSend(t) == Pc(t) = "ev_send" /\ Reply(t) /\ UNCHANGED <<s, qcmd, stopper, sig, bud>>
+
+\* Leave the top frame (a wait that took :continue, or a handler).
+Ret(t) ==
+  /\ Pc(t) = "ret"
+  /\ LET f == Top(t) IN
+       th' = [th EXCEPT ![t].stack = Front(@), ![t].pc = f.ret,
+                        ![t].inH = IF f.kind = "handler" THEN FALSE ELSE @]
+  /\ TUnchanged
+
+\* A trap handler interrupts Main at any step and runs in the context it interrupted.
+SigTrap(t) ==
+  /\ t = Main /\ ~th[t].inH /\ sig > 0
+  /\ th' = [th EXCEPT ![t].stack = Append(@, Frame("handler", "sig", Pc(t), CtxInTP(t))),
+                      ![t].pc = "h_trap", ![t].inH = TRUE]
+  /\ sig' = sig - 1
+  /\ UNCHANGED <<s, qevt, qcmd, stopper, bud>>
+SigUser(t) ==
+  /\ t = Main /\ ~th[t].inH /\ bud.utrap > 0
+  /\ th' = [th EXCEPT ![t].stack = Append(@, Frame("handler", "user", Pc(t), CtxInTP(t))),
+                      ![t].pc = "h_user", ![t].inH = TRUE]
+  /\ bud' = [bud EXCEPT !.utrap = @ - 1]
+  /\ UNCHANGED <<s, qevt, qcmd, stopper, sig>>
+
+\* on_trap: a thread blocked on its queue is stopped already.
+HTrap(t) ==
+  /\ Pc(t) = "h_trap"
+  /\ IF Top(t).ret = "w_pop"
+       THEN th' = [th EXCEPT ![t].pc = "ret"] /\ UNCHANGED qevt
+       ELSE StopAs(t, "trap", Top(t).inTP, "ret")
+  /\ UNCHANGED <<s, qcmd, stopper, sig, bud>>
+\* The user's handler hits a breakpoint unless it runs in a TracePoint block.
+HUser(t) ==
+  /\ Pc(t) = "h_user"
+  /\ IF Top(t).inTP
+       THEN th' = [th EXCEPT ![t].pc = "ret"] /\ UNCHANGED qevt
+       ELSE StopAs(t, "bp", TRUE, "ret")
+  /\ UNCHANGED <<s, qcmd, stopper, sig, bud>>
+
+TNext(t) ==
+  \/ BpHit(t) \/ Load(t) \/ Line(t)
+  \/ WPop(t) \/ QSend(t) \/ EvDone(t) \/ EvSend(t) \/ Ret(t)
+  \/ SigTrap(t) \/ SigUser(t) \/ HTrap(t) \/ HUser(t)
+
+\* A client asks for a pause: SIGURG to the process.
+RPause ==
+  /\ bud.pause > 0
+  /\ sig' = sig + 1
+  /\ bud' = [bud EXCEPT !.pause = @ - 1]
+  /\ UNCHANGED <<th, s, qevt, qcmd, stopper>>
+
+-----------------------------------------------------------------------------
+(* The session actor *)
+
+EvalBusy(busy) == \E u \in Threads : \E i \in 1..Len(busy[u]) : busy[u][i].k = "eval"
+\* The other threads run: no stop is served, or an evaluation runs with them.
+WorldRuns == s.stops = <<>> \/ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k \in {"eval", "inspect"}
+
+InStops(t, stops) == \E i \in 1..Len(stops) : stops[i].t = t
+
+\* No command is pending at the thread's innermost wait (a stop nested in its own command can take more).
+Idle(sw, busy, t) == sw[t] # <<>> /\ IF busy[t] = <<>> THEN TRUE ELSE Last(busy[t]).lvl < Len(sw[t])
+
+\* A thread can take commands: no command runs at its innermost wait (one may have replied and wait to be
+\* served), and that wait is a pause or the stop served for it.
+Controllable(t) ==
+  /\ s.sw[t] # <<>>
+  /\ IF s.busy[t] = <<>> THEN TRUE ELSE Last(s.busy[t]).lvl < Len(s.sw[t]) \/ Last(s.busy[t]).k = "replied"
+  /\ \/ Last(s.sw[t]) = "pause"
+     \/ InSeq(Stop(t, Len(s.sw[t])), s.stops)
+
+\* Threads to resume: paused, with no command running at that pause.
+Paused(sw, busy) == {u \in Threads : Idle(sw, busy, u) /\ Last(sw[u]) = "pause"}
+
+\* Send :continue to each thread of us, ending its innermost wait.
+ContinueSw(sw, us) == [u \in Threads |-> IF u \in us THEN Front(sw[u]) ELSE sw[u]]
+ContinueQ(q, us) == [u \in Threads |-> IF u \in us THEN Append(q[u], "continue") ELSE q[u]]
+
+SUnchanged == UNCHANGED <<th, stopper, sig, bud>>
+
+\* A stop is served at once when no stop is served, when an evaluation runs (it may wait for this
+\* thread), when the thread has a stop served already (it waits here, not there), or when the thread
+\* runs a command (the session waits for its reply).
+ServeNow(t) == s.stops = <<>> \/ EvalBusy(s.busy) \/ InStops(t, s.stops) \/ s.busy[t] # <<>>
+
+\* An event handled without a prompt; the session takes these also at a prompt, before each command.
+Quiet(e) ==
+  \/ e.ev = "stop" /\ (e.k \in {"load", "pause"} \/ ~ServeNow(e.tc))
+  \/ e.ev = "reply" /\ Last(s.busy[e.tc]).d # Len(s.stops)
+
+\* Take one event.
+SRecv ==
+  /\ qevt # <<>>
+  /\ s.mode = "pop" \/ Quiet(Head(qevt))
+  /\ qevt' = Tail(qevt)
+  /\ LET e == Head(qevt)
+         t == e.tc
+         sw1 == [s.sw EXCEPT ![t] = Append(@, e.k)]
+     IN
+     CASE e.ev = "stop" /\ (e.k = "load" \/ (e.k = "pause" /\ WorldRuns)) ->
+            \* a load is continued at once; so is a pause that comes when the threads run
+            /\ s' = [s EXCEPT !.sw = ContinueSw(sw1, {t})]
+            /\ qcmd' = ContinueQ(qcmd, {t})
+            /\ UNCHANGED <<stopper, th, sig, bud>>
+       [] e.ev = "stop" /\ e.k = "pause" ->
+            /\ s' = [s EXCEPT !.sw = sw1]
+            /\ UNCHANGED <<qcmd, stopper, th, sig, bud>>
+       [] e.ev = "stop" ->
+            IF ServeNow(t)
+              THEN /\ s' = [s EXCEPT !.sw = sw1, !.stops = Append(@, Stop(t, Len(sw1[t]))),
+                                     !.sel = t, !.mode = "cmd"]
+                   /\ stopper' = IF EvalBusy(s.busy) THEN stopper ELSE TRUE
+                   /\ UNCHANGED <<qcmd, th, sig, bud>>
+              ELSE /\ s' = [s EXCEPT !.sw = sw1, !.deferred = Append(@, t)]
+                   /\ UNCHANGED <<qcmd, stopper, th, sig, bud>>
+       [] e.ev = "reply" ->
+            \* the reply comes from the innermost wait: the last command sent to the thread
+            LET b == Last(s.busy[t])
+                busy1 == [s.busy EXCEPT ![t] = Front(@)]
+            IN IF b.d = Len(s.stops)
+                 THEN /\ s' = [s EXCEPT !.busy = busy1, !.sel = t, !.mode = "cmd"]
+                      /\ stopper' = IF EvalBusy(busy1) THEN stopper ELSE TRUE
+                      /\ UNCHANGED <<qcmd, th, sig, bud>>
+                 ELSE \* kept until served: the thread waits for the stop that sent it, not as a pause
+                      /\ s' = [s EXCEPT !.busy[t] = Append(Front(@), [b EXCEPT !.k = "replied"]),
+                                        !.pend = Append(@, [t |-> t, d |-> b.d])]
+                      /\ UNCHANGED <<qcmd, stopper, th, sig, bud>>
+
+\* continue: end the stop on top.
+SContinue ==
+  /\ s.mode = "cmd"
+  /\ LET r == Last(s.stops)
+         stops1 == Front(s.stops)
+         sw1 == ContinueSw(s.sw, {r.t})
+         q1 == ContinueQ(qcmd, {r.t})
+     IN IF stops1 = <<>>
+          THEN \* the threads run again; a deferred stop is served next
+               LET us == Paused(sw1, s.busy)
+                   sw2 == ContinueSw(sw1, us)
+               IN /\ qcmd' = ContinueQ(q1, us)
+                  /\ IF s.deferred = <<>>
+                       THEN /\ s' = [s EXCEPT !.sw = sw2, !.stops = <<>>, !.sel = NoThread, !.mode = "pop"]
+                            /\ stopper' = FALSE
+                       ELSE LET u == Head(s.deferred) IN
+                            /\ s' = [s EXCEPT !.sw = sw2, !.stops = <<Stop(u, Len(sw2[u]))>>,
+                                              !.deferred = Tail(@), !.sel = u, !.mode = "cmd"]
+                            /\ stopper' = TRUE
+          ELSE \* back in the enclosing stop: its evaluation may have replied meanwhile
+               LET idx == {i \in 1..Len(s.pend) : s.pend[i].d = Len(stops1)}
+               IN /\ qcmd' = q1
+                  /\ IF idx # {}
+                       THEN LET i == CHOOSE i \in idx : TRUE
+                                u == s.pend[i].t
+                                \* a command sent later at the same wait may be on top of it
+                                j == CHOOSE j \in 1..Len(s.busy[u]) : s.busy[u][j].k = "replied" /\ s.busy[u][j].d = Len(stops1)
+                                busy1 == [s.busy EXCEPT ![u] = SubSeq(@, 1, j - 1) \o SubSeq(@, j + 1, Len(@))]
+                            IN
+                            /\ s' = [s EXCEPT !.sw = sw1, !.stops = stops1, !.sel = u, !.busy = busy1,
+                                              !.pend = SubSeq(@, 1, i - 1) \o SubSeq(@, i + 1, Len(@)),
+                                              !.mode = "cmd"]
+                            /\ stopper' = IF EvalBusy(busy1) THEN stopper ELSE TRUE
+                       ELSE /\ s' = [s EXCEPT !.sw = sw1, !.stops = stops1, !.mode = "pop"]
+                            /\ UNCHANGED stopper
+  /\ UNCHANGED <<th, qevt, sig, bud>>
+
+\* eval: the other threads run while it does.
+SEval ==
+  /\ s.mode = "cmd" /\ bud.eval > 0 /\ Controllable(s.sel)
+  /\ LET us == Paused(s.sw, s.busy) \ {s.sel} IN
+     /\ s' = [s EXCEPT !.sw = ContinueSw(@, us), !.busy[s.sel] = Append(@, [k |-> "eval", d |-> Len(s.stops), lvl |-> Len(s.sw[s.sel])]),
+                       !.mode = "pop"]
+     /\ qcmd' = [ContinueQ(qcmd, us) EXCEPT ![s.sel] = Append(@, "eval")]
+  /\ stopper' = FALSE
+  /\ bud' = [bud EXCEPT !.eval = @ - 1]
+  /\ UNCHANGED <<th, qevt, sig>>
+
+SQuery ==
+  /\ s.mode = "cmd" /\ bud.query > 0 /\ Controllable(s.sel)
+  /\ s' = [s EXCEPT !.busy[s.sel] = Append(@, [k |-> "query", d |-> Len(s.stops), lvl |-> Len(s.sw[s.sel])]), !.mode = "pop"]
+  /\ qcmd' = [qcmd EXCEPT ![s.sel] = Append(@, "query")]
+  /\ bud' = [bud EXCEPT !.query = @ - 1]
+  /\ UNCHANGED <<th, qevt, stopper, sig>>
+
+SSwitch ==
+  /\ s.mode = "cmd" /\ bud.switch > 0
+  /\ \E t \in Threads \ {s.sel} : Controllable(t) /\ s' = [s EXCEPT !.sel = t]
+  /\ bud' = [bud EXCEPT !.switch = @ - 1]
+  /\ UNCHANGED <<th, qevt, qcmd, stopper, sig>>
+
+\* An inspection runs the other threads too (an inspect may wait for them), but is no evaluation:
+\* a stop of another thread meanwhile is deferred.  The thread runs it as a query.
+SInspect ==
+  /\ s.mode = "cmd" /\ bud.inspect > 0 /\ Controllable(s.sel)
+  /\ LET us == Paused(s.sw, s.busy) \ {s.sel} IN
+     /\ s' = [s EXCEPT !.sw = ContinueSw(@, us), !.busy[s.sel] = Append(@, [k |-> "inspect", d |-> Len(s.stops), lvl |-> Len(s.sw[s.sel])]),
+                       !.mode = "pop"]
+     /\ qcmd' = [ContinueQ(qcmd, us) EXCEPT ![s.sel] = Append(@, "query")]
+  /\ stopper' = FALSE
+  /\ bud' = [bud EXCEPT !.inspect = @ - 1]
+  /\ UNCHANGED <<th, qevt, sig>>
+
+SNext == SRecv \/ SContinue \/ SEval \/ SQuery \/ SInspect \/ SSwitch
+
+-----------------------------------------------------------------------------
+GoodEnd ==
+  /\ s.mode = "pop" /\ s.stops = <<>> /\ s.deferred = <<>> /\ s.pend = <<>>
+  /\ qevt = <<>> /\ sig = 0
+  /\ \A t \in Threads : th[t].pc = "run" /\ th[t].stack = <<>> /\ qcmd[t] = <<>>
+
+Done == GoodEnd /\ UNCHANGED vars
+
+Next == (\E t \in Threads : TNext(t)) \/ SNext \/ RPause \/ Done
+
+Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+(* Properties *)
+
+WaitDepth(t) == Len(SelectSeq(th[t].stack, LAMBDA f : f.kind = "wait"))
+
+\* A thread outside any wait has no command queued.
+NoCmdToRunner == \A t \in Threads : WaitDepth(t) = 0 => qcmd[t] = <<>>
+
+\* No more :continue is queued than the thread has waits.
+ContinueBound == \A t \in Threads : Count(qcmd[t], "continue") <= WaitDepth(t)
+
+\* The session never counts more waits than a thread has.
+ViewSound == \A t \in Threads : Len(s.sw[t]) <= WaitDepth(t)
+
+\* At a prompt, the selected thread can take commands, and the stop on top is its thread's innermost wait.
+PromptOK ==
+  s.mode = "cmd" =>
+    /\ s.sel # NoThread /\ Controllable(s.sel)
+    /\ s.stops # <<>>
+    /\ Last(s.stops).lvl = Len(s.sw[Last(s.stops).t])
+
+\* The stopper is on only while a stop is served.
+StopperOnlyInStop == stopper => s.stops # <<>>
+
+\* Reachability checks (each should be violated): the model is not vacuous.
+NotNested == Len(s.stops) < 2
+NotDeferred == s.deferred = <<>>
+NotDeferredInInspect == ~(s.deferred # <<>> /\ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k = "inspect")
+NotPend == s.pend = <<>>
+NotSelPaused == ~(s.mode = "cmd" /\ s.sel # NoThread /\ s.sw[s.sel] # <<>> /\ Last(s.sw[s.sel]) = "pause")
+NotSendWhileReplied == ~(\E t \in Threads : \E i \in 1..Len(s.busy[t]) : s.busy[t][i].k = "replied" /\ Last(s.busy[t]).k # "replied")
+NotEvalAtPauseNested == ~(s.mode = "cmd" /\ \E t \in Threads : s.busy[t] # <<>> /\ Last(s.sw[t]) = "pause" /\ Last(s.busy[t]).lvl = Len(s.sw[t]))
+NotEvalNested == ~(s.mode = "cmd" /\ EvalBusy(s.busy))
+NotTrapStop == ~(\E t \in Threads : InSeq("trap", s.sw[t]))
+NotPauseInHandler == ~(\E t \in Threads : \E i \in 1..Len(th[t].stack) : th[t].stack[i].kind = "handler" /\ i < Len(th[t].stack) /\ th[t].stack[i+1].k = "pause")
+=============================================================================
