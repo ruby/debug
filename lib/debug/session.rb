@@ -128,11 +128,14 @@ module DEBUGGER__
       @intercept_trap_sigint = false
       @intercepted_sigint_cmd = 'DEFAULT'
       @process_group = ProcessGroup.new
-      @subsession_stack = []
+      # The control state is the session thread's alone: a thread tells it of each wait by an event,
+      # and only a command from it ends one.
+      @subsession_stack = [] # Stop served, innermost last
+      @waits = Hash.new{|h, tc| h[tc] = []} # {ThreadClient => [:stop or :pause]} the waits not ended yet, innermost last
+      @sent = Hash.new{|h, tc| h[tc] = []}  # {ThreadClient => [SentCommand]} the commands not served yet, last sent last
       @deferred_suspends = []
-      @deferred_results = []
-      @evaluations = [] # running Evaluation, innermost last
-      @evaluation_id = 0
+      @deferred_results = [] # [SentCommand, event]
+      @held_events = [] # taken at a prompt to serve later, in order
       @nested_stop_left = false
       @subsession_id = 0
 
@@ -287,89 +290,182 @@ module DEBUGGER__
       @tp_thread_end.enable
     end
 
-    def pop_event
-      if (i = @deferred_results.index { |evt| evt[0] == @subsession_stack.last })
-        return @deferred_results.delete_at(i)
-      end
-      (!in_subsession? && @deferred_suspends.shift) || @q_evt.pop
-    end
+    # A stop served; level is the number of the thread's waits, its own last.
+    Stop = Struct.new(:tc, :level)
+
+    # A command sent to a thread at a wait: depth is the number of stops served then, level the wait it went to.
+    # An :eval or an :inspect runs with the other threads restarted; a stop in an :eval is served in it.
+    # A reply that came while a stop nested above is kept until it is served: the thread waits for that,
+    # not as a pause.
+    SentCommand = Struct.new(:kind, :depth, :level, :replied)
 
     def session_server_main
-      while evt = pop_event
+      while evt = next_event
         process_event evt
       end
     ensure
       deactivate
     end
 
-    def request_tc(req)
-      @tc << req
+    # The next event to serve: a reply whose stop is on top again, a deferred stop once no stop is served,
+    # then the next event that needs serving.
+    private def next_event
+      while true
+        if (i = @deferred_results.index{|sent, _| sent.depth == @subsession_stack.size})
+          sent, evt = @deferred_results.delete_at(i)
+          # A command sent later at the same wait may be on top of it.
+          @sent[evt[0]].delete_at(@sent[evt[0]].rindex{|c| c.equal?(sent)})
+          return evt
+        end
+        if !in_subsession? && (evt = @deferred_suspends.shift)
+          return evt
+        end
+        return nil unless evt = @held_events.shift || @q_evt.pop
+        return evt if receive_event(evt)
+      end
     end
 
+    # Records what the event tells; returns whether it is to be served now.
+    private def receive_event evt
+      tc, _output, ev, _internal_info, *ev_args = evt
+
+      case ev
+      when :pause
+        @waits[tc] << :pause
+        # A pause that comes after the session restarted the threads.
+        end_wait tc if threads_running?
+        false
+      when :suspend, :init
+        return reply_now?(evt) if ev_args.first == :replay # a step in a recording stops again at once
+        @waits[tc] << :stop
+        return true if serve_now?(tc)
+        @deferred_suspends << evt
+        false
+      when :result, :protocol_result
+        reply_now?(evt)
+      else
+        true
+      end
+    end
+
+    private def reply_now? evt
+      sent = @sent[evt[0]].last
+      if !sent || sent.depth == @subsession_stack.size
+        @sent[evt[0]].pop
+        true
+      else
+        # A stop nested above the one it was sent at: served when that one is on top again.
+        sent.replied = true
+        @deferred_results << [sent, evt]
+        false
+      end
+    end
+
+    # A stop is served at once when no stop is served, when an evaluation runs (it may wait for this thread),
+    # when the thread has a stop served already (it waits there, not here), or when the thread runs a command
+    # (the session waits for its reply).
+    private def serve_now? tc
+      !in_subsession? || evaluation_running? || @subsession_stack.any?{|s| s.tc == tc} || !@sent[tc].empty?
+    end
+
+    # Whether an event needs no prompt: one the session can take while it is at a prompt.
+    private def quiet_event? evt
+      tc, _output, ev, _internal_info, *ev_args = evt
+      case ev
+      when :pause, :load, :trace, :thread_begin, :add_line_breakpoint, :try_pending_method_breakpoints
+        true
+      when :suspend, :init
+        if ev_args.first == :replay
+          (sent = @sent[tc].last) && sent.depth != @subsession_stack.size
+        else
+          !serve_now?(tc)
+        end
+      when :result, :protocol_result
+        (sent = @sent[tc].last) && sent.depth != @subsession_stack.size
+      else
+        false
+      end
+    end
+
+    # At a prompt, takes the events that need none, so that the session knows of the threads paused meanwhile.
+    private def take_quiet_events
+      while true
+        unless evt = @held_events.shift
+          break if @q_evt.empty?
+          break unless evt = @q_evt.pop
+        end
+
+        unless quiet_event?(evt)
+          @held_events.unshift evt
+          break
+        end
+        next unless receive_event(evt)
+        internal_info = @internal_info # of the stop at the prompt
+        process_event evt
+        @internal_info = internal_info
+      end
+    end
+
+    private def threads_running?
+      !in_subsession? || @sent.each_value.any?{|cmds| cmds.any?{|c| (c.kind == :eval || c.kind == :inspect) && !c.replied}}
+    end
+
+    private def evaluation_running?
+      @sent.each_value.any?{|cmds| cmds.any?{|c| c.kind == :eval && !c.replied}}
+    end
+
+    # No command at the thread's innermost wait waits for a reply or to be served: a paused one can resume.
+    private def idle? tc
+      waits = @waits[tc]
+      !waits.empty? && (!(sent = @sent[tc].last) || sent.level < waits.size)
+    end
+
+    # Whether the thread can take a command: none runs at its innermost wait (one may have replied
+    # and wait to be served), and that wait is a pause or the stop served for it.
+    def stopped_thread_client? tc
+      waits = @waits[tc]
+      return false if waits.empty?
+      return false if (sent = @sent[tc].last) && sent.level == waits.size && !sent.replied
+      waits.last == :pause || @subsession_stack.include?(Stop.new(tc, waits.size))
+    end
+
+    # Ends the thread's innermost wait: :continue or a step.
+    private def end_wait tc, req = :continue
+      @waits[tc].pop
+      tc << req
+    end
+
+    private def send_command tc, req, kind
+      @sent[tc] << SentCommand.new(kind, @subsession_stack.size, @waits[tc].size, false)
+      tc << req
+    end
+
+    def request_tc(req, tc = @tc)
+      if req == :quit
+        tc << req # waits for the exit
+      else
+        send_command tc, req, :query
+      end
+    end
+
+    # An inspection (bt, info, outline) runs the other threads, as an inspect may wait for them (#877),
+    # but a stop of theirs waits until the stop at the prompt ends, as for a query.
     def request_tc_with_restarted_threads(req)
+      send_command @tc, req, :inspect
       restart_all_threads
-      request_tc(req)
     end
 
     def request_eval type, src
       request_evaluation [:eval, type, src]
     end
 
-    # An evaluation running program code in a thread at its stop; depth is the number of stops served when it began.
-    Evaluation = Struct.new(:tc, :id, :depth, :finished)
-
-    # Registered before the threads restart, so that no stop caused by the evaluation is taken for an earlier one.
-    # Only the session thread replaces the array, never changes it: a signal handler reads it and cannot take a lock.
     def request_evaluation req
-      @evaluations = @evaluations.reject(&:finished) << Evaluation.new(@tc, @evaluation_id += 1, @subsession_stack.size, false)
-      request_tc_with_restarted_threads req
-    end
-
-    private def running_evaluations
-      @evaluations.reject(&:finished)
-    end
-
-    # can be called by other threads, also in a signal handler
-    def current_evaluation
-      running_evaluations.last&.id
-    end
-
-    # called by the evaluating thread before it sends the result, also in a signal handler
-    def evaluation_finished tc
-      if e = running_evaluations.reverse_each.find{|ev| ev.tc == tc}
-        e.finished = true
-      end
-    end
-
-    # Whether the thread runs an evaluation and has not stopped in it.
-    private def evaluating? tc
-      e = running_evaluations.reverse_each.find{|ev| ev.tc == tc}
-      e && !@subsession_stack.drop(e.depth).include?(tc)
-    end
-
-    # The evaluation may wait for the stopping thread, so its stop cannot wait until the current stop ends.
-    private def stopped_in_evaluation? tc
-      return false unless id = tc.stop_evaluation
-      running_evaluations.any?{|e| e.id == id}
+      send_command @tc, req, :eval
+      restart_all_threads
     end
 
     def process_event evt
       tc, output, ev, internal_info, *ev_args = evt
-
-      if ev == :suspend
-        # Nesting another thread's stop would leave the stop being served without a prompt or a reply.
-        # The selected thread (@tc) may differ from the served one after a thread switch.
-        if in_subsession? && @subsession_stack.last != tc && @tc != tc && !stopped_in_evaluation?(tc)
-          @deferred_suspends << evt
-          return
-        end
-
-        tc.stop_handled
-      elsif ev == :result && @subsession_stack.include?(tc) && @subsession_stack.last != tc && @tc != tc
-        # An enclosing stop's evaluation ended during a stop nested in it: serve it when that stop ends.
-        @deferred_results << evt
-        return
-      end
 
       # variable `@internal_info` is only used for test
       @internal_info = internal_info
@@ -479,7 +575,7 @@ module DEBUGGER__
             end
           end
 
-          stop_all_threads
+          stop_all_threads unless evaluation_running?
         when :method_breakpoint, :watch_breakpoint
           bp = ev_args[1]
           if bp
@@ -493,15 +589,16 @@ module DEBUGGER__
           obj_inspect = ev_args[2]
           opt = ev_args[3]
           add_tracer ObjectTracer.new(@ui, obj_id, obj_inspect, **opt)
-          stop_all_threads
+          stop_all_threads unless evaluation_running?
         else
-          stop_all_threads
+          stop_all_threads unless evaluation_running?
         end
 
         notify_stop_resumed
         wait_command_loop
 
       when :protocol_result
+        stop_all_threads unless evaluation_running?
         process_protocol_result ev_args
         notify_stop_resumed
         wait_command_loop
@@ -595,6 +692,8 @@ module DEBUGGER__
         @ui.puts "INTERNAL_INFO: #{JSON.generate(@internal_info)}" if ENV['RUBY_DEBUG_TEST_UI'] == 'terminal'
         line = @ui.readline prompt
       end
+
+      take_quiet_events
 
       case line
       when String
@@ -1862,30 +1961,14 @@ module DEBUGGER__
       end
     end
 
-    # A thread updates its mode by itself, later than it takes a command or sends a reply,
-    # so the session thread decides by what it has been told and what it has sent.
-    # A stop not served yet does not count: resuming it would skip serving it.
-    def stopped_thread_client? tc
-      # A thread evaluating at its stop takes no command until the evaluation returns.
-      return false if evaluating?(tc)
-      tc == @tc || @subsession_stack.include?(tc) || tc.pause_unhandled?
-    end
-
+    # Decides by the thread's own state only: the session answers a pause it does not need with a :continue.
     private def thread_stopper
       TracePoint.new(:line) do
-        # When leave_subsession pops the subsession stack and sets @tc = nil,
-        # there is a window before the TracePoint is disabled where this block
-        # can still fire on other threads. Without this guard, the main thread
-        # (back in IRB's eval loop) would be paused by on_pause, but the
-        # session server is already waiting on @q_evt.pop -- causing a mutual
-        # deadlock ("No live threads left. Deadlock?").
-        next unless in_subsession?
-
         # run on each thread
         tc = ThreadClient.current
         next if tc.management?
         next unless tc.running?
-        next if tc == @tc
+        next if tc.executing?
 
         tc.on_pause
       end
@@ -1899,17 +1982,14 @@ module DEBUGGER__
       stopper.enable unless stopper.enabled?
     end
 
+    # Resumes the pauses the session knows of; it answers a later one at once (see #receive_event).
     private def restart_all_threads
       stopper = @thread_stopper
       stopper.disable if stopper.enabled?
 
-      @th_clients.each_value{|tc|
-        tc.resume_pause unless tc.management? || tc == @tc
+      @waits.keys.each{|tc|
+        end_wait tc if @waits[tc].last == :pause && idle?(tc)
       }
-    end
-
-    def stopping_threads?
-      @thread_stopper.enabled?
     end
 
     private def enter_subsession
@@ -1925,7 +2005,7 @@ module DEBUGGER__
         @process_group.lock
       end
 
-      @subsession_stack << @tc
+      @subsession_stack << Stop.new(@tc, @waits[@tc].size)
     end
 
     private def leave_subsession type
@@ -1933,31 +2013,28 @@ module DEBUGGER__
       if @outer_preset_commands.last&.first == @subsession_stack.size
         @preset_command = @outer_preset_commands.pop.last
       end
-      served_tc = @subsession_stack.pop
+      served_tc = @subsession_stack.pop.tc
 
       if @subsession_stack.empty?
         DEBUGGER__.debug{ "Leave subsession" }
         @ui.event :subsession_leaving
         @nested_stop_left = false
         @process_group.unlock
-        restart_all_threads
       else
         DEBUGGER__.debug{ "Leave subsession (nested #{@subsession_stack.size})" }
         @nested_stop_left = true
-        # The enclosing stop runs an evaluation with the threads restarted; an evaluation here stopped them again.
-        restart_all_threads
       end
 
       # The user may have switched to another thread; the stop served here ends anyway.
-      served_tc << :continue if served_tc != @tc
+      end_wait served_tc if served_tc != @tc
       # A thread waiting at an enclosing stop stays there, as when no thread was switched to.
-      if served_tc != @tc && @subsession_stack.include?(@tc)
+      if served_tc != @tc && @subsession_stack.any?{|s| s.tc == @tc}
         @ui.puts "The selected thread stays at its enclosing stop; the step was not taken." if type != :continue
-      else
-        # A paused thread taking a command must not be resumed again as a pause.
-        @tc.stop_handled
-        request_tc type if type
+      elsif type
+        end_wait @tc, type
       end
+      # After the selected thread took its command, which may end a pause.
+      restart_all_threads if @subsession_stack.empty?
       @tc = nil
     rescue Exception => e
       STDERR.puts PP.pp([e, e.backtrace], ''.dup)

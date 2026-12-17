@@ -196,15 +196,20 @@ module DEBUGGER__
         cmd = req.dig('arguments', 'subCommand')
         case cmd
         when 'enable'
-          @tc << [:dap, :rdbgTraceInspector, req]
+          request_tc [:dap, :rdbgTraceInspector, req]
         when 'disable'
-          @tc << [:dap, :rdbgTraceInspector, req]
+          request_tc [:dap, :rdbgTraceInspector, req]
         when 'step'
           tid = req.dig('arguments', 'threadId')
           count = req.dig('arguments', 'count')
           if tc = find_waiting_tc(tid)
             @ui.respond req, {}
-            tc << [:step, :in, count]
+            if tc.recorder&.replaying?
+              request_tc [:step, :in, count], tc
+            else
+              @tc = tc
+              leave_subsession [:step, :in, count]
+            end
           else
             fail_response req
           end
@@ -213,14 +218,14 @@ module DEBUGGER__
           count = req.dig('arguments', 'count')
           if tc = find_waiting_tc(tid)
             @ui.respond req, {}
-            tc << [:step, :back, count]
+            request_tc [:step, :back, count], tc
           else
             fail_response req
           end
         when 'collect'
           tid = req.dig('arguments', 'threadId')
           if tc = find_waiting_tc(tid)
-            tc << [:dap, :rdbgTraceInspector, req]
+            request_tc [:dap, :rdbgTraceInspector, req], tc
           else
             fail_response req
           end

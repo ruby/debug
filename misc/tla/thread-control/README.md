@@ -31,9 +31,9 @@ Switches in the model:
 | `load` | `small-noF12` and 1 load | no error, 5,908,941 states |
 | `sig` | `small-noF12`, 1 SIGURG pause and 1 user trap handler | F3 (deadlock, 68 steps), after 14,379,925 states |
 
-- F1: switching to a thread that the stopper has just caught, before it checks `stopping_threads?`, then an evaluation: the thread leaves its pause and runs, and the `:eval` waits in its queue. Reproduced on rdbg 1.12.0 with a `sleep` put into the window. See misc/TODO.md.
+- F1: switching to a thread that the stopper has just caught, before it checks `stopping_threads?`, then an evaluation: the thread leaves its pause and runs, and the `:eval` waits in its queue. Reproduced on rdbg 1.12.0 with a `sleep` put into the window. Gone with the rewrite in `../thread-actors/`.
 - F2: switching to the outer thread of a nested stop, then `c`: that thread leaves its own stop while the session still counts it as stopped. Reproduced on rdbg 1.12.0. Fixed: leaving a nested stop sends nothing to a selected thread still in the stack (`Fix2`; `ThreadSwitchToEnclosingStopTest` in test/console/thread_test.rb).
-- F3: a SIGURG that reaches main between `evaluation_finished` and `event! :result`, while a stop nested in that evaluation is served: the trap stop is deferred, and the session and main wait for each other. Reproduced on rdbg 1.12.0 with a `sleep` put into the window. See misc/TODO.md.
+- F3: a SIGURG that reaches main between `evaluation_finished` and `event! :result`, while a stop nested in that evaluation is served: the trap stop is deferred, and the session and main wait for each other. Reproduced on rdbg 1.12.0 with a `sleep` put into the window. Gone with the rewrite in `../thread-actors/`.
 
 ## Corrections to the model
 

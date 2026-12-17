@@ -5,6 +5,8 @@ require 'irb'
 module DEBUGGER__
   module IrbPatch
     def evaluate(line, line_no)
+      # The session takes no event while IRB evaluates: it resumes the threads that paused before.
+      SESSION.send(:take_quiet_events)
       SESSION.send(:restart_all_threads)
       super
       # This is to communicate with the test framework so it can feed the next input

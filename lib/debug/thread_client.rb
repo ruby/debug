@@ -121,7 +121,7 @@ module DEBUGGER__
       @obj_map = {} # { object_id => obj } for CDP
       @recorder = nil
       @mode = :waiting
-      @stop_status = nil
+      @executing = false
       @current_frame_index = 0
       # every thread should maintain its own CheckBreakpoint fulfillment state
       @check_bp_fulfillment_map = {} # { check_bp => boolean }
@@ -171,29 +171,10 @@ module DEBUGGER__
       @mode == :waiting
     end
 
-    # What this thread waits for the session thread to handle: a stop to serve (:suspend) or a pause to resume (:pause).
-    # Only this thread assigns @stop_status and only the session thread sets handled, so they do not overwrite each other.
-    # evaluation: the session's evaluation running when this thread stopped.
-    StopStatus = Struct.new(:kind, :handled, :evaluation)
-
-    def pause_unhandled?
-      (status = @stop_status) && status.kind == :pause && !status.handled
-    end
-
-    def stop_evaluation
-      @stop_status&.evaluation
-    end
-
-    def stop_handled
-      @stop_status&.handled = true
-    end
-
-    # The session thread resumes each pause once; this thread may not have updated its mode yet.
-    def resume_pause
-      if (status = @stop_status) && status.kind == :pause && !status.handled
-        status.handled = true
-        self << [:resume, status]
-      end
+    # Whether this thread runs a command of the session (not a step): the thread stopper must not pause it,
+    # as the session waits for its reply.  Only this thread reads and writes it.
+    def executing?
+      @executing
     end
 
     def name
@@ -252,15 +233,14 @@ module DEBUGGER__
     def wait_reply event_arg
       return if management?
 
-      # An evaluation at a stop may wait here; the stop goes on after it.
-      outer_status = @stop_status
-      @stop_status = nil
+      # A command may wait here; it goes on after it.
+      executing = @executing
       set_mode :waiting
 
       event!(*event_arg)
       wait_next_action
     ensure
-      @stop_status = outer_status unless management?
+      @executing = executing
     end
 
     # Ask the session thread; this thread cannot take the lock in a signal handler.
@@ -302,10 +282,8 @@ module DEBUGGER__
 
     def suspend event, tp = nil, bp: nil, breakpoints: nil, sig: nil, postmortem_frames: nil, replay_frames: nil, postmortem_exc: nil
       return if management?
-      # Taken first: an evaluation that begins while this stop is prepared did not cause it.
-      evaluation = SESSION.current_evaluation
-      # A stop in an evaluation at an earlier stop of this thread; that one goes on after it.
-      outer_status = @stop_status
+      # A stop in a command; the command goes on after it.
+      executing = @executing
       debug_suspend(event)
 
       @current_frame_index = 0
@@ -345,7 +323,6 @@ module DEBUGGER__
           show_frames CONFIG[:show_frames]
         end
 
-        @stop_status = StopStatus.new(:suspend, false, evaluation)
         set_mode :waiting
 
         if bp
@@ -356,19 +333,14 @@ module DEBUGGER__
           event! :suspend, event
         end
       else
-        @stop_status = StopStatus.new(:pause, false)
+        # The session answers a pause that comes after it resumed the threads with a :continue.
         set_mode :waiting
-
-        # The session thread may have resumed the threads before it could see this pause.
-        unless SESSION.stopping_threads?
-          set_mode :running
-          return
-        end
+        event! :pause
       end
 
       wait_next_action
     ensure
-      @stop_status = outer_status unless management?
+      @executing = executing
     end
 
     def replay_suspend
@@ -952,14 +924,12 @@ module DEBUGGER__
         end
 
         cmd, *args = *cmds
+        # Restored when the wait ends (see #suspend), also after a step.
+        @executing = true
 
         case cmd
         when :continue
           break
-
-        when :resume
-          # a resume for an earlier pause can arrive late
-          break if args[0].equal?(@stop_status)
 
         when :step
           step_type = args[0]
@@ -1087,6 +1057,9 @@ module DEBUGGER__
             if @recorder&.replaying?
               @recorder.step_reset
               raise SuspendReplay
+            else
+              # The session waits for a reply.
+              event! :result, nil
             end
 
           else
@@ -1129,7 +1102,6 @@ module DEBUGGER__
             raise "unknown error option: #{args.inspect}"
           end
 
-          SESSION.evaluation_finished self
           event! :result, result_type, result
         when :frame
           type, arg = *args
