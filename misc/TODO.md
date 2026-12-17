@@ -8,19 +8,7 @@
   then. A thread killed meanwhile gets a prompt whose commands nobody reads,
   and a child forked right after a stop ends can inherit a stop of a thread
   it does not have. Both look rare; not reproduced.
-* A thread switch to the outer thread of a nested stop, then `c`, resumes
-  that thread out of its own stop while the session still counts it as
-  stopped. Reproduced on 1.12.0: main stops at `b 9`, `p work` starts a
-  thread that stops at `b 3`, `sleep 0.5` in `work` lets the evaluation
-  end, then `thread 0` and `c`:
-
-      => :work_done
-      (rdbg) info          # no reply; main runs to its end
-
-  Expected: main's outer stop goes on (prompt on main), or every thread runs
-  and no prompt is shown. `leave_subsession` sends `:continue` to the
-  switched-to thread as if it were a paused one (session.rb:1951-1955).
-* Found by the TLA+ model of the thread control (misc/tla/thread-control/), not
+* Found by the TLA+ model of the thread control (misc/tla/), not
   reproduced on rdbg; both windows are narrow:
   - Switching to a thread that the thread stopper has just caught, before
     it checks `stopping_threads?` (thread_client.rb:363), then `p x`: the

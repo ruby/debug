@@ -313,4 +313,57 @@ module DEBUGGER__
       end
     end
   end
+
+  class ThreadSwitchToEnclosingStopTest < ConsoleTestCase
+    def program
+      <<~RUBY
+       1| def work
+       2|   Thread.new do
+       3|     a = 1
+       4|     a
+       5|   end
+       6|   sleep 0.3
+       7|   :work_done
+       8| end
+       9| x = 1
+      10| x
+      RUBY
+    end
+
+    # The evaluation of main's stop ends while the worker's stop nested in it is served.
+    def stop_in_the_evaluation_and_switch_to_main
+      type 'b 3'
+      type 'b 9'
+      type 'c'
+      assert_line_num 9
+      type 'p work'
+      assert_line_num 3
+      @scenario.push(Proc.new { sleep 1 })
+      type 'thread 0'
+      assert_line_text(/--> #0 /)
+    end
+
+    def test_continue_leaves_only_the_nested_stop
+      debug_code(program) do
+        stop_in_the_evaluation_and_switch_to_main
+        type 'c'
+        assert_line_text(/=> :work_done/)
+        type 'info'
+        assert_line_text(/x = nil/)
+        type 'c'
+      end
+    end
+
+    def test_a_step_is_not_taken_by_the_enclosing_stop
+      debug_code(program) do
+        stop_in_the_evaluation_and_switch_to_main
+        type 'n'
+        assert_line_text(/The selected thread stays at its enclosing stop; the step was not taken\./)
+        assert_line_text(/=> :work_done/)
+        type 'n'
+        assert_line_num 10
+        type 'c'
+      end
+    end
+  end
 end
