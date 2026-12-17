@@ -48,7 +48,7 @@ module DEBUGGER__
 
     if defined? IRB::ColorPrinter.pp
       def color_pp obj, width
-        with_inspection_error_guard do
+        with_inspection_error_guard obj do
           if !CONFIG[:no_color]
             IRB::ColorPrinter.pp(obj, "".dup, width)
           else
@@ -58,14 +58,14 @@ module DEBUGGER__
       end
     else
       def color_pp obj, width
-        with_inspection_error_guard do
+        with_inspection_error_guard obj do
           PP.pp(obj, ''.dup, width)
         end
       end
     end
 
     def colored_inspect obj, width: SESSION.width, no_color: false
-      with_inspection_error_guard do
+      with_inspection_error_guard obj do
         if !no_color
           color_pp obj, width
         else
@@ -106,7 +106,7 @@ module DEBUGGER__
       colorize(str, [:DIM])
     end
 
-    def with_inspection_error_guard
+    def with_inspection_error_guard obj
       yield
     rescue Exception => ex
       err_msg = "#{ex.inspect} rescued during inspection"

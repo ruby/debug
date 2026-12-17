@@ -45,7 +45,7 @@ module DEBUGGER__
       debug_code(program) do
         type "c"
         type "p f"
-        assert_line_text('#<RuntimeError: foo> rescued during inspection')
+        assert_line_text(/"#<Object:0x\h+>" from #to_s because #<RuntimeError: foo> rescued during inspection/)
         type "c"
       end
     end
