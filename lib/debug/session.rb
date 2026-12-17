@@ -1985,6 +1985,8 @@ module DEBUGGER__
           create_thread_client(th)
         end
       }
+      # A forked child has only the thread that forked: the others' waits and stops end.
+      (prev_clients.values - @th_clients.values).each{|tc| thread_ended tc}
     end
 
     def on_thread_begin th

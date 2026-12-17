@@ -3,9 +3,6 @@
 ## Basic functionality
 
 * Support Fibers and Ractors
-* A child forked right after a stop ends can inherit a stop of a thread it
-  does not have (one waiting in `@deferred_suspends`). Looks rare; not
-  reproduced.
 * `bt`, `info`, `outline` and `trace object` run the other threads, as an
   `inspect` may wait for them (#877), but a stop of theirs waits until the
   stop at the prompt ends: an `inspect` that waits for that thread hangs.
