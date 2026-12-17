@@ -3,11 +3,9 @@
 ## Basic functionality
 
 * Support Fibers and Ractors
-* A stop that another thread reaches while one is being served waits in
-  `@deferred_suspends` and is served later even if its thread is gone by
-  then. A thread killed meanwhile gets a prompt whose commands nobody reads,
-  and a child forked right after a stop ends can inherit a stop of a thread
-  it does not have. Both look rare; not reproduced.
+* A child forked right after a stop ends can inherit a stop of a thread it
+  does not have (one waiting in `@deferred_suspends`). Looks rare; not
+  reproduced.
 * `bt`, `info`, `outline` and `trace object` run the other threads, as an
   `inspect` may wait for them (#877), but a stop of theirs waits until the
   stop at the prompt ends: an `inspect` that waits for that thread hangs.

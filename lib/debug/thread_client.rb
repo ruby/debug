@@ -252,6 +252,12 @@ module DEBUGGER__
       q.pop
     end
 
+    # The session forgets this thread, and answers a command it did not reply to.
+    def on_thread_end
+      event! :thread_end unless management?
+    rescue ClosedQueueError
+    end
+
     def on_load iseq, eval_src
       wait_reply [:load, iseq, eval_src]
     end
