@@ -360,7 +360,7 @@ module DEBUGGER__
       @deferred_suspends.reject!{|evt| evt[0].equal?(tc)}
       @subsession_stack.each{|stop| stop.ended = true if stop.tc == tc}
       # Its replies kept are answers of an ended thread too: it cannot be selected.
-      @deferred_results.map!{|sent, evt| evt[0].equal?(tc) ? [sent, [tc, evt[1], :thread_end]] : [sent, evt]}
+      @deferred_results.map!{|sent, evt| evt[0].equal?(tc) ? [sent, [tc, evt[1], :thread_end, :replied]] : [sent, evt]}
       serve = false
       (@sent.delete(tc) || []).each do |sent|
         next if sent.replied
@@ -653,7 +653,7 @@ module DEBUGGER__
         wait_command_loop
 
       when :thread_end
-        @ui.puts "#{tc.thread.inspect} ended before it replied."
+        @ui.puts internal_info == :replied ? "#{tc.thread.inspect} ended." : "#{tc.thread.inspect} ended before it replied."
         if @subsession_stack.last.ended
           # The stop of that thread ends too.
           @tc = @subsession_stack.last.tc
