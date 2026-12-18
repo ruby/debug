@@ -776,8 +776,11 @@ module DEBUGGER__
         line = @ui.readline prompt
       end
 
-      # The command is dropped when the stop ended meanwhile.
-      return if take_quiet_events == :left
+      # The command is dropped when the stop ended meanwhile; a protocol request still needs its response.
+      if take_quiet_events == :left
+        @ui.respond line, success: false, message: 'notStopped' if Hash === line
+        return
+      end
 
       case line
       when String
