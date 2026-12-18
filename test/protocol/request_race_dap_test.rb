@@ -82,6 +82,41 @@ module DEBUGGER__
     end
   end
 
+  class DAPRequestAfterContinueTest < ProtocolTestCase
+    include DAPRequestRaceHelper
+
+    PROGRAM = <<~RUBY
+       1| a = 1
+       2| p a
+       3| 20.times do
+       4|   sleep 0.1
+       5| end
+    RUBY
+
+    # A watch evaluation sent right after continue, before its response, is answered while the program runs.
+    def test_a_request_for_a_stop_that_ended_is_answered_at_once
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 2
+        stopped = req_continue
+        thread = stopped.dig(:body, :threadId)
+        frame = top_frame(thread)
+        assert_equal 2, frame[:line]
+
+        continued = send_only('continue', threadId: thread)
+        evaluation = send_only('evaluate', expression: '1 + 1', frameId: frame[:id], context: 'watch')
+        assert_equal true, await_response(continued)[:success]
+        res = await_response(evaluation, 1)
+        assert_not_nil res, 'no response while the program runs'
+        assert_equal false, res[:success]
+
+        # A request that needs a stop, sent while the program runs.
+        res = await_response(send_only('stackTrace', threadId: thread), 1)
+        assert_not_nil res, 'no response while the program runs'
+        assert_equal false, res[:success]
+      end
+    end
+  end
+
   class DAPRequestAtThreadEndTest < ProtocolTestCase
     include DAPRequestRaceHelper
 
