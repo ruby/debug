@@ -3,17 +3,21 @@
 (* A fixed design of the DAP server of ruby/debug; the current one is     *)
 (* ../dap/DapServer.tla, with the same client and debuggee.               *)
 (*                                                                         *)
-(* - The reader decides nothing by the session's state: it answers pause  *)
-(*   and passes every other request to the session.  The session takes    *)
-(*   them while the program runs too, and at a prompt; it holds them only  *)
-(*   while an evaluation runs at the stop on top.                          *)
-(* - Only the session sends stopped events: for configurationDone the     *)
-(*   reader responds and passes the event on.                              *)
+(* - The reader queues a request for a stop with the stops locked         *)
+(*   (Session#synchronize_stops): while the program runs it fails it at    *)
+(*   once.  The session leaves the last stop with the lock held, and fails *)
+(*   the requests still queued (UI_DAP#stops_left).  So no request waits   *)
+(*   while the program runs; the session holds them only while an          *)
+(*   evaluation runs at the stop on top.                                   *)
+(* - The reader sends configurationDone's stopped event with the stops    *)
+(*   locked, so the stop it names is on top.                               *)
 (* - References are invalidated whenever a stop is entered or left,      *)
 (*   nested ones too (DAPReferences#invalidate_stop); a stop resumed after *)
 (*   a nested one sends a new stopped event, and the client asks again.   *)
-(* - continue and next carry the last stop announced (its stopped event   *)
-(*   sent) when the reader took them, and fail at any other stop.         *)
+(* - continue and next carry the last stop announced when the reader took *)
+(*   them, and fail at any other stop.  A stop is recorded as announced    *)
+(*   after its stopped event is written (UI_DAP#send_stopped), a step of   *)
+(*   its own.                                                              *)
 (* - A request read when the selected thread ends is answered (failed).   *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets, TLC
@@ -38,10 +42,11 @@ Init ==
   /\ net = <<>>
   /\ out = <<>>
   /\ q = <<>>
-  \* last: the last stop announced; ann: every stop announced (checks only).
+  \* last: the last stop recorded as announced; pa: a stop whose event is written and not yet recorded;
+  \* ann: every stop whose stopped event was written (checks only).
   \* ep: the references' epoch, changed at each enter and leave.
   /\ ss = [stack |-> <<>>, evals |-> <<>>, subid |-> 0, nl |-> FALSE, step |-> FALSE, last |-> 0, ann |-> {},
-          ep |-> 1]
+          ep |-> 1, pa |-> 0]
   /\ sig = TRUE
   /\ bud = [stop |-> NStop, nest |-> NNest, cont |-> NCont, next |-> NNext, eval |-> NEval,
             scopes |-> NScopes, pause |-> NPause, end |-> NEnd]
@@ -52,8 +57,12 @@ AtPrompt == ss.stack # <<>> /\ Len(ss.evals) < Len(ss.stack)
 Evaluating == ss.stack # <<>> /\ Len(ss.evals) = Len(ss.stack)
 TopSid == IF Running THEN 0 ELSE Last(ss.stack)
 
-\* The session sends a stopped event (under the send lock, with last).
-Announce(sv, sid) == [sv EXCEPT !.last = sid, !.ann = @ \cup {sid}]
+\* The session writes a stopped event; it records the stop as announced in its next step.
+Announce(sv, sid) == [sv EXCEPT !.pa = sid, !.ann = @ \cup {sid}]
+\* The session is not between writing a stopped event and recording it.
+Free == ss.pa = 0
+\* The requests still queued when the last stop ends are failed.
+Fail(qq) == [i \in 1..Len(qq) |-> Resp(qq[i], FALSE)]
 
 -----------------------------------------------------------------------------
 (* Client: as in ../dap/.                                                  *)
@@ -106,15 +115,27 @@ RdRecv ==
        /\ IF r.k = "pause"
             THEN /\ out' = Append(out, Resp(r, TRUE))
                  /\ sig' = TRUE
-                 /\ UNCHANGED q
+                 /\ UNCHANGED <<q, ss>>
+          \* With the stops locked: the stop read is on top while the event is written.
           ELSE IF r.k = "conf"
-            THEN /\ out' = Append(out, Resp(r, TRUE))
-                 /\ q' = Append(q, r)
-                 /\ UNCHANGED sig
-            \* last is read under the send lock, so no stopped event goes out meanwhile.
+            THEN /\ IF Running
+                      THEN /\ out' = Append(out, Resp(r, TRUE))
+                           /\ UNCHANGED ss
+                      ELSE /\ out' = out \o << Resp(r, TRUE), Stopped(TopSid, ss.ep) >>
+                           /\ ss' = [ss EXCEPT !.last = TopSid, !.ann = @ \cup {TopSid}]
+                 /\ UNCHANGED <<q, sig>>
+          ELSE IF Running
+            THEN /\ out' = Append(out, Resp(r, FALSE))   \* notStopped
+                 /\ UNCHANGED <<q, sig, ss>>
             ELSE /\ q' = Append(q, [r EXCEPT !.tag = ss.last, !.ann = ss.ann])
-                 /\ UNCHANGED <<out, sig>>
-  /\ UNCHANGED <<cl, ss, bud, bad>>
+                 /\ UNCHANGED <<out, sig, ss>>
+  /\ UNCHANGED <<cl, bud, bad>>
+
+\* UI_DAP#send_stopped records the stop after it writes the event.
+Record ==
+  /\ ss.pa # 0
+  /\ ss' = [ss EXCEPT !.last = ss.pa, !.pa = 0]
+  /\ UNCHANGED <<cl, net, out, q, sig, bud, bad>>
 
 -----------------------------------------------------------------------------
 (* Session thread.                                                         *)
@@ -128,37 +149,40 @@ LeaveSS(sv, step) ==
   IF Len(sv.stack) = 1
     THEN [sv EXCEPT !.stack = <<>>, !.step = step, !.ep = @ + 1]
     ELSE [sv EXCEPT !.stack = Front(@), !.nl = TRUE, !.ep = @ + 1]
+\* The requests left in the queue after leaving: none once the last stop ended.
+QAfter(sv, qq) == IF Len(sv.stack) = 1 THEN <<>> ELSE qq
+OutAfter(sv, qq) == IF Len(sv.stack) = 1 THEN Fail(qq) ELSE <<>>
 
 BpStop ==
-  /\ Running /\ bud.stop > 0
+  /\ Running /\ bud.stop > 0 /\ Free
   /\ Enter
   /\ bud' = [bud EXCEPT !.stop = @ - 1]
   /\ UNCHANGED <<cl, net, q, sig, bad>>
 
 StepStop ==
-  /\ Running /\ ss.step
+  /\ Running /\ ss.step /\ Free
   /\ Enter
   /\ UNCHANGED <<cl, net, q, sig, bud, bad>>
 
 SigStop ==
-  /\ sig /\ (Running \/ Evaluating)
+  /\ sig /\ (Running \/ Evaluating) /\ Free
   /\ sig' = FALSE
   /\ Enter
   /\ UNCHANGED <<cl, net, q, bud, bad>>
 
 SigAtPrompt ==
-  /\ sig /\ AtPrompt
+  /\ sig /\ AtPrompt /\ Free
   /\ sig' = FALSE
   /\ UNCHANGED <<cl, net, out, q, ss, bud, bad>>
 
 NestStop ==
-  /\ Evaluating /\ bud.nest > 0
+  /\ Evaluating /\ bud.nest > 0 /\ Free
   /\ Enter
   /\ bud' = [bud EXCEPT !.nest = @ - 1]
   /\ UNCHANGED <<cl, net, q, sig, bad>>
 
 EvalDone ==
-  /\ Evaluating
+  /\ Evaluating /\ Free
   /\ LET r == Last(ss.evals) IN
        IF ss.nl
          THEN /\ out' = out \o << Resp(r, TRUE), Stopped(TopSid, ss.ep) >>
@@ -175,38 +199,28 @@ CtlOK(r) == r.tag = TopSid
 Stale(r) == (IF r.sid # TopSid THEN {"StaleControl"} ELSE {})
             \cup (IF TopSid \notin r.ann THEN {"UnannouncedControl"} ELSE {})
 
-\* A request while the program runs: no stop to act on or to answer a reference at.
-TakeReqRunning ==
-  /\ Running /\ q # <<>>
-  /\ LET r == Head(q) IN
-       /\ q' = Tail(q)
-       /\ out' = IF r.k = "conf" THEN out ELSE Append(out, Resp(r, FALSE))
-  /\ UNCHANGED <<cl, net, ss, sig, bud, bad>>
-
 TakeReq ==
-  /\ AtPrompt /\ q # <<>>
+  /\ AtPrompt /\ q # <<>> /\ Free
   /\ LET r == Head(q) IN
-       /\ q' = Tail(q)
-       /\ CASE r.k = "conf" ->
-                 \* The stop on top was announced, maybe before the client listened for it.
-                 /\ out' = Append(out, Stopped(TopSid, ss.ep))
-                 /\ ss' = Announce(ss, TopSid)
-                 /\ UNCHANGED bad
-            [] r.k \in {"cont", "next"} ->
+       /\ CASE r.k \in {"cont", "next"} ->
                  IF CtlOK(r)
-                   THEN /\ out' = Append(out, Resp(r, TRUE))
+                   THEN /\ out' = Append(out, Resp(r, TRUE)) \o OutAfter(ss, Tail(q))
+                        /\ q' = QAfter(ss, Tail(q))
                         /\ ss' = LeaveSS(ss, r.k = "next")
                         /\ bad' = bad \cup Stale(r)
                    ELSE /\ out' = Append(out, Resp(r, FALSE))   \* notStopped
+                        /\ q' = Tail(q)
                         /\ UNCHANGED <<ss, bad>>
             [] r.k = "eval" ->
-                 IF RefOK(r)
+                 /\ q' = Tail(q)
+                 /\ IF RefOK(r)
                    THEN /\ ss' = [ss EXCEPT !.evals = Append(@, r)]
                         /\ bad' = bad \cup RefBad(r)
                         /\ UNCHANGED out
                    ELSE /\ out' = Append(out, Resp(r, FALSE))
                         /\ UNCHANGED <<ss, bad>>
             [] r.k = "scopes" ->
+                 /\ q' = Tail(q)
                  /\ out' = Append(out, Resp(r, RefOK(r)))
                  /\ bad' = bad \cup RefBad(r)
                  /\ UNCHANGED ss
@@ -214,9 +228,9 @@ TakeReq ==
 
 \* The selected thread ended: the stop ends, and the request read is answered as failed.
 TakeReqThreadEnded ==
-  /\ AtPrompt /\ q # <<>> /\ Len(ss.stack) = 1 /\ bud.end > 0
-  /\ q' = Tail(q)
-  /\ out' = IF Head(q).k = "conf" THEN out ELSE Append(out, Resp(Head(q), FALSE))
+  /\ AtPrompt /\ q # <<>> /\ Len(ss.stack) = 1 /\ bud.end > 0 /\ Free
+  /\ q' = <<>>
+  /\ out' = out \o Fail(Tail(q)) \o << Resp(Head(q), FALSE) >>
   /\ ss' = LeaveSS(ss, FALSE)
   /\ bud' = [bud EXCEPT !.end = @ - 1]
   /\ UNCHANGED <<cl, net, sig, bad>>
@@ -229,9 +243,9 @@ Done == Quiet /\ UNCHANGED vars
 Next ==
   \/ CConf \/ CPause \/ CRecv
   \/ \E k \in {"cont", "next", "eval", "scopes"} : CStopped(k)
-  \/ RdRecv
+  \/ RdRecv \/ Record
   \/ BpStop \/ StepStop \/ SigStop \/ SigAtPrompt \/ NestStop \/ EvalDone
-  \/ TakeReqRunning \/ TakeReq \/ TakeReqThreadEnded
+  \/ TakeReq \/ TakeReqThreadEnded
   \/ Done
 
 Spec == Init /\ [][Next]_vars
@@ -241,6 +255,9 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
   /\ Len(ss.evals) <= Len(ss.stack)
   /\ cl.pending \subseteq 1..(cl.nid - 1)
+
+\* No request waits while the program runs.
+NoQueueWhileRunning == Running => q = <<>>
 
 \* A stop the client may not have seen yet: a stopped event still in flight when it sent the request.
 NoStaleControl == "StaleControl" \notin bad
