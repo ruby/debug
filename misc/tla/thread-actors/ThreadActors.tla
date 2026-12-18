@@ -46,16 +46,19 @@ Count(q, x) == Len(SelectSeq(q, LAMBDA y : y = x))
 
 \* A frame on a thread's stack: a wait (k: why it stopped) or a trap handler.
 Frame(kind, k, ret, inTP) == [kind |-> kind, k |-> k, ret |-> ret, inTP |-> inTP]
-Stop(t, l) == [t |-> t, lvl |-> l, ended |-> FALSE]
+Stop(t, l) == [t |-> t, lvl |-> l]
+Del(q, i) == SubSeq(q, 1, i - 1) \o SubSeq(q, i + 1, Len(q))
 
 Init ==
   /\ th = [t \in Threads |-> [pc |-> "run", stack |-> <<>>, inH |-> FALSE, killed |-> FALSE]]
   /\ s = [mode |-> "pop",                        \* "pop": takes events; "cmd": at a prompt
           sw |-> [t \in Threads |-> <<>>],       \* the waits of each thread it knows of
           busy |-> [t \in Threads |-> <<>>],     \* commands sent and not replied: [k, d (stop depth), lvl (wait it was sent to)]
-          stops |-> <<>>,                        \* the stops served, nested: [t, lvl, ended]
-          pend |-> <<>>,                         \* replies to wait for their stop to be on top again: [t, d, end]
-          deferred |-> <<>>,                     \* threads whose stop waits to be served
+          stops |-> <<>>,                        \* the stops served, nested: [t, lvl]
+          post |-> <<>>,                         \* postponed, in order: [t, d, k]; k "stop": a stop deferred until no
+                                                 \* stop is served, "reply"/"end": a reply (or an end) kept until
+                                                 \* the stop at depth d is on top again
+          gone |-> {},                           \* the threads the session knows ended
           sel |-> NoThread]                      \* the selected thread (@tc)
   /\ qevt = <<>>
   /\ qcmd = [t \in Threads |-> <<>>]
@@ -227,22 +230,25 @@ Quiet(e) ==
   \/ e.ev = "reply" /\ Last(s.busy[e.tc]).d # Len(s.stops)
   \/ e.ev = "end" /\ ~EndNow(e.tc)
 
-\* A command sent at stop depth d runs, or its reply waits to be served there.
-Outstanding(busy, pend, d) ==
-  \/ \E u \in Threads : \E i \in 1..Len(busy[u]) : busy[u][i].k # "replied" /\ busy[u][i].d = d
-  \/ \E i \in 1..Len(pend) : pend[i].d = d /\ ~pend[i].end
+HasStop(post) == \E i \in 1..Len(post) : post[i].k = "stop"
+FirstStop(post) == CHOOSE i \in 1..Len(post) : post[i].k = "stop" /\ \A j \in 1..(i - 1) : post[j].k # "stop"
 
-RECURSIVE Strip(_, _, _)
+\* A command sent at stop depth d runs, or its reply waits to be served there.
+Outstanding(busy, post, d) ==
+  \/ \E u \in Threads : \E i \in 1..Len(busy[u]) : busy[u][i].k # "replied" /\ busy[u][i].d = d
+  \/ \E i \in 1..Len(post) : post[i].k = "reply" /\ post[i].d = d
+
+RECURSIVE Strip(_, _)
 \* The stops on top whose thread ended end too (leave_subsession), unless a command sent there goes on.
-Strip(stops, busy, pend) ==
-  IF stops # <<>> /\ Last(stops).ended /\ ~Outstanding(busy, pend, Len(stops))
-    THEN Strip(Front(stops), busy, pend) ELSE stops
+Strip(stops, sa) ==
+  IF stops # <<>> /\ Last(stops).t \in sa.gone /\ ~Outstanding(sa.busy, sa.post, Len(stops))
+    THEN Strip(Front(stops), sa) ELSE stops
 
 \* After the stop on top was taken from s0.stops, with q0 the queues: leave it.
 Leave(sa, q0) ==
-  LET stops1 == Strip(sa.stops, sa.busy, sa.pend)
+  LET stops1 == Strip(sa.stops, sa)
       \* The answers of an ended thread kept for a stop that ended too are dropped.
-      s0 == [sa EXCEPT !.pend = SelectSeq(@, LAMBDA pd : pd.d <= Len(stops1)),
+      s0 == [sa EXCEPT !.post = SelectSeq(@, LAMBDA pd : pd.k = "stop" \/ pd.d <= Len(stops1)),
                        !.busy = [u \in Threads |-> SelectSeq(@[u], LAMBDA b : ~(b.k = "replied" /\ b.d > Len(stops1)))]]
   IN
   IF stops1 = <<>>
@@ -250,19 +256,21 @@ Leave(sa, q0) ==
          LET us == Paused(s0.sw, s0.busy)
              sw2 == ContinueSw(s0.sw, us)
          IN /\ qcmd' = ContinueQ(q0, us)
-            /\ IF s0.deferred = <<>>
+            /\ IF ~HasStop(s0.post)
                  THEN /\ s' = [s0 EXCEPT !.sw = sw2, !.stops = <<>>, !.sel = NoThread, !.mode = "pop"]
                       /\ stopper' = FALSE
-                 ELSE LET u == Head(s0.deferred) IN
+                 ELSE LET i == FirstStop(s0.post)
+                          u == s0.post[i].t
+                      IN
                       /\ s' = [s0 EXCEPT !.sw = sw2, !.stops = <<Stop(u, Len(sw2[u]))>>,
-                                         !.deferred = Tail(@), !.sel = u, !.mode = "cmd"]
+                                         !.post = Del(@, i), !.sel = u, !.mode = "cmd"]
                       /\ stopper' = TRUE
     ELSE \* back in the enclosing stop: its evaluation may have replied meanwhile
-         LET idx == {i \in 1..Len(s0.pend) : s0.pend[i].d = Len(stops1)}
+         LET idx == {i \in 1..Len(s0.post) : s0.post[i].k # "stop" /\ s0.post[i].d = Len(stops1)}
          IN /\ qcmd' = q0
             /\ IF idx # {}
                  THEN LET i == CHOOSE i \in idx : TRUE
-                          pd == s0.pend[i]
+                          pd == s0.post[i]
                           u == pd.t
                           \* a command sent later at the same wait may be on top of it
                           js == {j \in 1..Len(s0.busy[u]) : s0.busy[u][j].k = "replied" /\ s0.busy[u][j].d = Len(stops1)}
@@ -272,8 +280,8 @@ Leave(sa, q0) ==
                       IN
                       /\ s' = [s0 EXCEPT !.stops = stops1, !.busy = busy1,
                                          \* a thread that ended leaves the stop's thread selected
-                                         !.sel = IF pd.end THEN Last(stops1).t ELSE u,
-                                         !.pend = SubSeq(@, 1, i - 1) \o SubSeq(@, i + 1, Len(@)),
+                                         !.sel = IF pd.k = "end" THEN Last(stops1).t ELSE u,
+                                         !.post = Del(@, i),
                                          !.mode = "cmd"]
                       /\ stopper' = IF EvalBusy(busy1) THEN stopper ELSE TRUE
                  ELSE /\ s' = [s0 EXCEPT !.stops = stops1, !.mode = "pop"]
@@ -302,7 +310,7 @@ SRecv ==
                                      !.sel = t, !.mode = "cmd"]
                    /\ stopper' = IF EvalBusy(s.busy) THEN stopper ELSE TRUE
                    /\ UNCHANGED <<qcmd, th, sig, bud>>
-              ELSE /\ s' = [s EXCEPT !.sw = sw1, !.deferred = Append(@, t)]
+              ELSE /\ s' = [s EXCEPT !.sw = sw1, !.post = Append(@, [t |-> t, d |-> 0, k |-> "stop"])]
                    /\ UNCHANGED <<qcmd, stopper, th, sig, bud>>
        [] e.ev = "reply" ->
             \* the reply comes from the innermost wait: the last command sent to the thread
@@ -314,21 +322,20 @@ SRecv ==
                       /\ UNCHANGED <<qcmd, th, sig, bud>>
                  ELSE \* kept until served: the thread waits for the stop that sent it, not as a pause
                       /\ s' = [s EXCEPT !.busy[t] = Append(Front(@), [b EXCEPT !.k = "replied"]),
-                                        !.pend = Append(@, [t |-> t, d |-> b.d, end |-> FALSE])]
+                                        !.post = Append(@, [t |-> t, d |-> b.d, k |-> "reply"])]
                       /\ UNCHANGED <<qcmd, stopper, th, sig, bud>>
        [] e.ev = "end" ->
             \* forget the thread; its end answers each command it did not reply to
             LET late == SelectSeq(s.busy[t], LAMBDA b : b.k # "replied" /\ b.d # Len(s.stops))
-                s1 == [s EXCEPT !.sw[t] = <<>>, !.busy[t] = <<>>,
-                                !.deferred = SelectSeq(@, LAMBDA u : u # t),
-                                !.stops = [i \in 1..Len(@) |-> IF @[i].t = t THEN [@[i] EXCEPT !.ended = TRUE] ELSE @[i]],
-                                \* its replies kept are answers of an ended thread too: it cannot be selected
-                                !.pend = [i \in 1..Len(@) |-> IF @[i].t = t THEN [@[i] EXCEPT !.end = TRUE] ELSE @[i]]
-                                         \o [i \in 1..Len(late) |-> [t |-> t, d |-> late[i].d, end |-> TRUE]]]
+                \* its stops deferred end; its replies kept are answers of an ended thread too: it cannot be selected
+                post1 == SelectSeq(s.post, LAMBDA pd : ~(pd.t = t /\ pd.k = "stop"))
+                s1 == [s EXCEPT !.sw[t] = <<>>, !.busy[t] = <<>>, !.gone = @ \cup {t},
+                                !.post = [i \in 1..Len(post1) |-> IF post1[i].t = t THEN [post1[i] EXCEPT !.k = "end"] ELSE post1[i]]
+                                         \o [i \in 1..Len(late) |-> [t |-> t, d |-> late[i].d, k |-> "end"]]]
             IN IF ~EndNow(t) /\ ~(s.mode = "cmd" /\ s.sel = t)
                  THEN s' = s1 /\ UNCHANGED <<qcmd, stopper, th, sig, bud>>
                \* the session waits for its reply, or it is selected at a prompt
-               ELSE IF Last(s1.stops).ended
+               ELSE IF Last(s1.stops).t \in s1.gone
                  THEN \* the stop of that thread ends too
                       Leave([s1 EXCEPT !.stops = Front(@)], qcmd) /\ UNCHANGED <<th, sig, bud>>
                ELSE /\ s' = [s1 EXCEPT !.sel = Last(s1.stops).t, !.mode = "cmd"]
@@ -339,7 +346,7 @@ SRecv ==
 SContinue ==
   /\ s.mode = "cmd"
   /\ LET r == Last(s.stops)
-         us == IF r.ended THEN {} ELSE {r.t}
+         us == IF r.t \in s.gone THEN {} ELSE {r.t}
      IN Leave([s EXCEPT !.sw = ContinueSw(@, us), !.stops = Front(@)], ContinueQ(qcmd, us))
   /\ UNCHANGED <<th, qevt, sig, bud>>
 
@@ -382,7 +389,7 @@ SInspect ==
 \* An evaluation or an inspection that waits while a stop is deferred may wait for that thread (a lock it
 \* holds).  After a while (any time here) it is marked; an inspection is taken as an evaluation then.
 SCommandWaits ==
-  /\ s.mode = "pop" /\ s.deferred # <<>>
+  /\ s.mode = "pop" /\ HasStop(s.post)
   /\ \E u \in Threads : \E i \in 1..Len(s.busy[u]) :
        /\ s.busy[u][i].k \in {"eval", "inspect"}
        /\ s' = [s EXCEPT !.busy[u][i].k = "evalw"]
@@ -390,17 +397,18 @@ SCommandWaits ==
 
 \* A deferred stop is served in a command that waited.
 SServeDeferred ==
-  /\ s.mode = "pop" /\ s.stops # <<>> /\ s.deferred # <<>>
+  /\ s.mode = "pop" /\ s.stops # <<>> /\ HasStop(s.post)
   /\ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k = "evalw"
-  /\ LET u == Head(s.deferred) IN
-     s' = [s EXCEPT !.stops = Append(@, Stop(u, Len(s.sw[u]))), !.deferred = Tail(@), !.sel = u, !.mode = "cmd"]
+  /\ LET i == FirstStop(s.post)
+         u == s.post[i].t
+     IN s' = [s EXCEPT !.stops = Append(@, Stop(u, Len(s.sw[u]))), !.post = Del(@, i), !.sel = u, !.mode = "cmd"]
   /\ UNCHANGED <<th, qevt, qcmd, stopper, sig, bud>>
 
 SNext == SRecv \/ SContinue \/ SEval \/ SQuery \/ SInspect \/ SCommandWaits \/ SServeDeferred \/ SSwitch
 
 -----------------------------------------------------------------------------
 GoodEnd ==
-  /\ s.mode = "pop" /\ s.stops = <<>> /\ s.deferred = <<>> /\ s.pend = <<>>
+  /\ s.mode = "pop" /\ s.stops = <<>> /\ s.post = <<>>
   /\ qevt = <<>> /\ sig = 0
   /\ \A t \in Threads : th[t].pc = "dead" \/ (th[t].pc = "run" /\ th[t].stack = <<>> /\ qcmd[t] = <<>>)
 
@@ -432,18 +440,18 @@ PromptOK ==
     /\ s.sel # NoThread /\ Controllable(s.sel)
     /\ s.stops # <<>>
     \* (the stop's thread may have ended meanwhile; continuing ends the stop)
-    /\ ~Last(s.stops).ended => Last(s.stops).lvl = Len(s.sw[Last(s.stops).t])
+    /\ Last(s.stops).t \notin s.gone => Last(s.stops).lvl = Len(s.sw[Last(s.stops).t])
 
 \* The stopper is on only while a stop is served.
 StopperOnlyInStop == stopper => s.stops # <<>>
 
 \* Reachability checks (each should be violated): the model is not vacuous.
 NotNested == Len(s.stops) < 2
-NotDeferred == s.deferred = <<>>
+NotDeferred == ~HasStop(s.post)
 NotCommandWaits == ~ENABLED SCommandWaits
 NotServeDeferred == ~ENABLED SServeDeferred
-NotDeferredInInspect == ~(s.deferred # <<>> /\ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k = "inspect")
-NotPend == s.pend = <<>>
+NotDeferredInInspect == ~(HasStop(s.post) /\ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k = "inspect")
+NotPend == ~(\E i \in 1..Len(s.post) : s.post[i].k # "stop")
 NotSelPaused == ~(s.mode = "cmd" /\ s.sel # NoThread /\ s.sw[s.sel] # <<>> /\ Last(s.sw[s.sel]) = "pause")
 NotSendWhileReplied == ~(\E t \in Threads : \E i \in 1..Len(s.busy[t]) : s.busy[t][i].k = "replied" /\ Last(s.busy[t]).k # "replied")
 NotEvalAtPauseNested == ~(s.mode = "cmd" /\ \E t \in Threads : s.busy[t] # <<>> /\ Last(s.sw[t]) = "pause" /\ Last(s.busy[t]).lvl = Len(s.sw[t]))

@@ -49,7 +49,7 @@ edit("#{d}/session.rb", [
                   File.delete(dump_path + '.req')
                   d = +''
                   Thread.list.each{|th| d << "#{th.inspect} #{th.name}\n  " << (th.backtrace || []).first(30).join("\n  ") << "\n"}
-                  %i[@tc @waits @sent @subsession_stack @deferred_suspends @deferred_results @held_events].each{|iv|
+                  %i[@tc @waits @sent @subsession_stack @postponed @peeked_event].each{|iv|
                     d << "#{iv} = #{sess.instance_variable_get(iv).inspect[0, 4000]}\n"
                   }
                   File.write(dump_path, d)
