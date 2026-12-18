@@ -122,6 +122,7 @@ module DEBUGGER__
       @recorder = nil
       @mode = :waiting
       @executing = false
+      @ended = false
       @current_frame_index = 0
       # every thread should maintain its own CheckBreakpoint fulfillment state
       @check_bp_fulfillment_map = {} # { check_bp => boolean }
@@ -243,6 +244,7 @@ module DEBUGGER__
       wait_next_action
     ensure
       @executing = executing
+      on_thread_end if Thread.current.status == 'aborting'
     end
 
     # Ask the session thread; this thread cannot take the lock in a signal handler.
@@ -255,9 +257,12 @@ module DEBUGGER__
     end
 
     # The session forgets this thread, and answers a command it did not reply to.
+    # From the thread_end TracePoint, or from a wait the thread was killed in: a TracePoint does not
+    # run for a thread killed in a TracePoint's block, where a stop waits.
     def on_thread_end
-      event! :thread_end unless management?
-    rescue ClosedQueueError
+      return if @ended || management?
+      @ended = true
+      event! :thread_end
     end
 
     def on_load iseq, eval_src
@@ -349,6 +354,7 @@ module DEBUGGER__
       wait_next_action
     ensure
       @executing = executing
+      on_thread_end if Thread.current.status == 'aborting'
     end
 
     def replay_suspend
