@@ -38,4 +38,4 @@ Each passing configuration checks `TypeOK`, `NoQueueWhileRunning`, `NoUnannounce
 
 The checks catch a broken design: with the requests left queued when the last stop ends (`QAfter` returning the queue), `strict` violates `NoQueueWhileRunning`.
 
-An earlier version of this model (949d535) had the session take requests while the program runs. The implementation locks the stops instead, so the model was rewritten in that form. Writing it showed that `configurationDone`'s event needs the lock at a stop's entry too: else a nested stop entered meanwhile makes the event name a stop no longer on top.
+An earlier version of this model ("Add a TLA+ model of a fixed DAP server") had the session take requests while the program runs. The implementation locks the stops instead, so the model was rewritten in that form. Writing it showed that `configurationDone`'s event needs the lock at a stop's entry too: else a nested stop entered meanwhile makes the event name a stop no longer on top.
