@@ -106,6 +106,7 @@ module DEBUGGER__
       @line_breakpoint_hooks = {} # [file, line] => [LineBreakpoint::Hook]
       @line_breakpoint_lines = {} # line => true, the lines of @line_breakpoint_hooks
       @deactivate_lock = Mutex.new
+      @stop_lock = Mutex.new # the last stop's end against a request queued by another thread for it
       @deactivated = false
       @bps = {} # bp.key => bp
                 #   [file, line] => LineBreakpoint
@@ -291,7 +292,7 @@ module DEBUGGER__
     end
 
     # A stop served; level is the number of the thread's waits, its own last.  ended: the thread ended.
-    Stop = Struct.new(:tc, :level, :ended)
+    Stop = Struct.new(:tc, :level, :ended, :id)
 
     # A command sent to a thread at a wait: depth is the number of stops served then, level the wait it went to.
     # An :eval or an :inspect runs with the other threads restarted; a stop in an :eval is served in it.
@@ -2094,7 +2095,7 @@ module DEBUGGER__
         @process_group.lock
       end
 
-      @subsession_stack << Stop.new(@tc, @waits[@tc].size)
+      @stop_lock.synchronize{ @subsession_stack << Stop.new(@tc, @waits[@tc].size, false, @subsession_id) }
     end
 
     private def leave_subsession type
@@ -2102,7 +2103,11 @@ module DEBUGGER__
       if @outer_preset_commands.last&.first == @subsession_stack.size
         @preset_command = @outer_preset_commands.pop.last
       end
-      stop = @subsession_stack.pop
+      stop = @stop_lock.synchronize do
+        s = @subsession_stack.pop
+        @ui.stops_left if @subsession_stack.empty?
+        s
+      end
       served_tc = stop.tc
       @ui.event :subsession_leaving
 
@@ -2141,6 +2146,16 @@ module DEBUGGER__
 
     def in_subsession?
       !@subsession_stack.empty?
+    end
+
+    # can be called by other threads: no last stop ends meanwhile.
+    def synchronize_stops(&block)
+      @stop_lock.synchronize(&block)
+    end
+
+    # can be called by other threads
+    def current_stop_id
+      @subsession_stack.last&.id
     end
 
     # can be called by other threads
@@ -2652,6 +2667,10 @@ module DEBUGGER__
   end
 
   class UI_Base
+    # The last stop ended: called by the session thread in Session#synchronize_stops.
+    def stops_left
+    end
+
     def event type, *args
       case type
       when :suspend_bp

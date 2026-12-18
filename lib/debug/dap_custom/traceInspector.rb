@@ -124,7 +124,7 @@ module DEBUGGER__
 
     module Custom_UI_DAP
       def custom_dap_request_rdbgTraceInspector(req)
-        @q_msg << req
+        enqueue req
       end
     end
 

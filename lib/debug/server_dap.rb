@@ -426,11 +426,14 @@ module DEBUGGER__
         send_response req
 
         if @nonstop
-          @q_msg << 'continue'
-        elsif tc = SESSION.serving_thread_client
-          send_event 'stopped', reason: 'pause',
-                                threadId: tc.id,
-                                allThreadsStopped: true
+          enqueue 'continue'
+        else
+          # Under the lock: an event for a stop that ended meanwhile would tell the client it is stopped.
+          @session.synchronize_stops do
+            if tc = SESSION.serving_thread_client
+              send_stopped reason: 'pause', threadId: tc.id, allThreadsStopped: true
+            end
+          end
         end
 
       when 'setBreakpoints'
@@ -506,11 +509,11 @@ module DEBUGGER__
 
         if SESSION.in_subsession?
           if terminate
-            @q_msg << 'kill!'
+            enqueue 'kill!'
           elsif suspend
-            @q_msg << UI_ServerBase::KEEP_SUSPENDED
+            enqueue UI_ServerBase::KEEP_SUSPENDED
           else
-            @q_msg << 'continue'
+            enqueue 'continue'
           end
         else
           if terminate
@@ -525,22 +528,13 @@ module DEBUGGER__
       ## control
       when 'continue'
         # Resumes every thread, so any threadId: without thread events, the client's may have ended.
-        subsession_id = @session.subsession_id
-        unless @session.in_subsession?
-          return send_response req, success: false, message: 'notStopped'
-        end
-
-        @q_msg << req.merge(dap_subsession_id: subsession_id)
+        enqueue_at_stop req.merge(dap_stop_id: @announced_stop_id)
       when 'pause'
         # Process-wide, so any threadId: without thread events, the client's may have ended.
         send_response req
         pause
       when 'next', 'stepIn', 'stepOut', 'stepBack'
-        if @session.in_subsession?
-          @q_msg << req
-        else
-          send_response req, success: false, message: 'notStopped'
-        end
+        enqueue_at_stop req.merge(dap_stop_id: @announced_stop_id)
       when 'terminate'
         send_response req
         exit
@@ -568,13 +562,13 @@ module DEBUGGER__
 
         if /\A\s*,(.+)\z/ =~ expr
           dbg_expr = $1.strip
-          dbg_expr.split(';;') { |cmd| @q_msg << cmd }
+          dbg_expr.split(';;') { |cmd| enqueue cmd }
 
           send_response req,
                         result: "(rdbg:command) #{dbg_expr}",
                         variablesReference: 0
         else
-          @q_msg << req
+          enqueue_at_stop req
         end
       when 'stackTrace',
            'scopes',
@@ -582,7 +576,7 @@ module DEBUGGER__
            'source',
            'completions',
            'exceptionInfo'
-        @q_msg << req
+        enqueue_at_stop req
 
       else
         if respond_to? mid = "custom_dap_request_#{req['command']}"
@@ -593,7 +587,41 @@ module DEBUGGER__
       end
     end
 
+    # Every message to the session goes in with the stops locked, so that #stops_left keeps the order.
+    def enqueue msg
+      @session.synchronize_stops { @q_msg << msg }
+    end
+
+    # A request for the stop served: failed at once while the program runs, and by #stops_left if the stop
+    # ends before the session reads it.
+    private def enqueue_at_stop req
+      queued = @session.synchronize_stops do
+        @q_msg << req if @session.in_subsession?
+      end
+      send_response req, success: false, message: 'notStopped' unless queued
+    end
+
+    # The stop whose stopped event went out last; continue and step act only on it.  Set after the event is
+    # written, so that a request read meanwhile fails rather than acts on a stop not yet told.
+    private def send_stopped **body
+      send_event 'stopped', **body
+      @announced_stop_id = @session.current_stop_id
+    end
+
     ## called by the SESSION thread
+
+    def stops_left
+      return unless q = @q_msg
+      msgs = []
+      msgs << q.pop until q.empty?
+      msgs.each do |msg|
+        if Hash === msg
+          send_response msg, success: false, message: 'notStopped'
+        else
+          q << msg
+        end
+      end
+    end
 
     def respond req, res
       case req['command']
@@ -863,22 +891,16 @@ module DEBUGGER__
           @dap_line_breakpoint_ids&.[](hit) || @dap_function_breakpoint_ids&.[](hit)
         }
         body[:hitBreakpointIds] = ids if ids && !ids.empty?
-        send_event 'stopped', **body
+        send_stopped(**body)
       when :suspend_trap
         _sig, tid = *args
-        send_event 'stopped', reason: 'pause',
-                              threadId: tid,
-                              allThreadsStopped: true
+        send_stopped reason: 'pause', threadId: tid, allThreadsStopped: true
       when :suspended
         tid, = *args
-        send_event 'stopped', reason: 'step',
-                              threadId: tid,
-                              allThreadsStopped: true
+        send_stopped reason: 'step', threadId: tid, allThreadsStopped: true
       when :stop_resumed
         tid, = *args
-        send_event 'stopped', reason: 'pause',
-                              threadId: tid,
-                              allThreadsStopped: true
+        send_stopped reason: 'pause', threadId: tid, allThreadsStopped: true
       end
     end
   end
@@ -970,7 +992,7 @@ module DEBUGGER__
     def process_protocol_request req
       case req['command']
       when 'continue'
-        return fail_response req, message: 'notStopped' unless req[:dap_subsession_id] == subsession_id
+        return fail_response req, message: 'notStopped' unless req[:dap_stop_id] == current_stop_id
 
         cancel_auto_continue
         @ui.respond req, allThreadsContinued: true
@@ -1127,6 +1149,7 @@ module DEBUGGER__
     end
 
     def process_dap_step(req)
+      return fail_response req, message: 'notStopped' unless req[:dap_stop_id] == current_stop_id
       command = req['command']
       arguments = req['arguments']
       # Without thread events the client's id may name a thread that is not stopped (v1.11.2 ignored it).
