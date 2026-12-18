@@ -901,6 +901,9 @@ module DEBUGGER__
       when :stop_resumed
         tid, = *args
         send_stopped reason: 'pause', threadId: tid, allThreadsStopped: true
+      when :auto_continued
+        tid, = *args
+        send_event 'continued', threadId: tid, allThreadsContinued: true
       end
     end
   end

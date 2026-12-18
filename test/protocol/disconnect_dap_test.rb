@@ -85,7 +85,9 @@ module DEBUGGER__
       RUBY
       run_protocol_scenario program, cdp: false do
         send_dap_request 'setExceptionBreakpoints', filters: []
-        req_continue
+        req_continue # line 1: its do: commands continue
+        find_response :event, 'continued', 'V<D'
+        find_response :event, 'stopped', 'V<D'
         assert_line_num 2
 
         response = send_dap_request 'setBreakpoints', source: {path: temp_file_path},

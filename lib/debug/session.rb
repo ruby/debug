@@ -755,6 +755,8 @@ module DEBUGGER__
           if @preset_command.auto_continue
             @preset_command = nil
 
+            # No request of the client resumes the threads, so it is told.
+            @ui.event :auto_continued, @tc.id
             leave_subsession :continue
             return
           else
