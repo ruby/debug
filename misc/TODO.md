@@ -153,6 +153,14 @@
   requiring `server_dap.rb` in `DAPOverwrittenClassMethod`. The same test
   passed in the subsequent full schema-enabled protocol run and in isolation.
   The crash happened during the handshake, before the first breakpoint reply.
+* Investigate if it recurs: `Fork_Kernel_fork_0#test_child_case` failed once
+  on Ruby 2.7 in TCP mode
+  (https://github.com/ruby/debug/actions/runs/49580528278/job/152670443723).
+  Reading the pty raised `Errno::EIO` with 3 commands left, and the parent's
+  reader thread died with `Terminate` (`server.rb:95` in that run). The rerun passed. It
+  was the only failure in the last 60 runs of the Ruby workflow, and 30 local
+  runs of `config_fork_test.rb` on Ruby 4.0.10 all passed; Ruby 2.7 was not
+  at hand.
 * An exception other than an assertion failure in a DAP scenario (a
   `NameError` in the test, for example) is not shown:
   `ProtocolTestCase#execute_dap_scenario` kills the debuggee in its `ensure`
