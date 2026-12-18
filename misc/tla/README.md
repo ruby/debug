@@ -5,6 +5,7 @@ Each directory holds a model of one part of the debugger: a README with what it 
 - `thread-control/`: how the session thread and the thread clients hand stops, pauses, evaluations and their results to each other.
 - `thread-actors/`: the thread control redesigned with the session thread as the only owner of its state.
 - `dap/`: the DAP server: the client, the reader thread and the session, checked against the DAP specification.
+- `dap-fixed/`: a design of the DAP server without the holes `dap/` found.
 
 ## Running
 
