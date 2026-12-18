@@ -51,7 +51,7 @@ No configuration has run with all checks passing yet: every one stops at D1–D5
 
 ## Findings
 
-Each finding is reproduced by a raw DAP client (`rdbg -O --sock-path`, Ruby 4.0.10, branch `actor-rewrite` ac82611), or marked as found only by the model.
+Each finding is reproduced by a raw DAP client (`rdbg -O --sock-path`, Ruby 4.0.10, on the code before the fixes), or marked as found only by the model.
 
 - **D1: a reference made at one stop is answered at a nested stop (spec violation, reproduced).** At a stop at line 6 (`outer = 10`), the client sends `evaluate m(5)` and `scopes` for frame 1 together, as a client does when it evaluates a watch and shows the variables. The evaluation stops at a breakpoint in `m`. The queued `scopes` is then read at that nested stop, and frame 1 (thread, depth 0) now names `m`'s frame:
   ```
@@ -62,6 +62,16 @@ Each finding is reproduced by a raw DAP client (`rdbg -O --sock-path`, Ruby 4.0.
 - **D3: a request that reaches the session after its stop ended waits for the next stop (spec violation, reproduced).** `evaluate`, `scopes`, `variables`, `stackTrace`, `source`, `completions` and `exceptionInfo` are queued to `@q_msg` whether the program is stopped or running. A watch `evaluate` sent right after `continue` (before its response) gets no response within 5 s while the program loops. When the program stops again, it is answered there, with `Invalid or unavailable frameId`. If the program does not stop again, it is never answered.
 - **D4: a `continue` sent at a stop can continue a nested stop that the client has not seen (model only).** The client sends `evaluate` and then `continue` at stop S1, for example F5 pressed while a watch evaluation runs. The evaluation stops at S2 before the reader reads the `continue`. The reader tags the `continue` with `subsession_id` = S2, so S2 is continued, and a breakpoint in the evaluated code is passed by. If the reader reads it before S2, the tag check fails it with `notStopped`. `next` carries no tag, so a `next` read at S2 steps S2.
 - **D5: `configurationDone` after other requests can send a `stopped` event for a stop that has ended (model only).** The reader reads `serving_thread_client` and then sends the event. A `next` queued before it can end the stop between the two. The spec makes `configurationDone` the last configuration request, so a conforming client sends it before any step. Low priority.
+
+## Fixed
+
+The fixes follow the design checked in `../dap-fixed/`:
+
+- D2: "Answer a DAP request read when the selected thread ended". The request read is answered `notStopped`.
+- D1: "End DAP references at every stop entered or left, nested ones too". References end at every stop entered or left, nested ones too.
+- D3, D4, D5: "Answer each DAP request for a stop, also when the stop ends first". The reader queues a request for a stop with the stops locked, and fails it while the program runs. The last stop's end fails the requests still queued. `continue` and `next` carry the stop announced last. `configurationDone`'s `stopped` event is sent with the stops locked.
+
+D4 is fixed only as far as DAP allows: a `continue` can still act on a stop whose `stopped` event had been sent, but not yet read by the client, when the client sent it (see `../dap-fixed/README.md`). `test/protocol/request_race_dap_test.rb` covers D1–D3. D4 and D5 depend on timing and have no test.
 
 ## Not in the model
 
