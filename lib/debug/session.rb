@@ -2104,10 +2104,10 @@ module DEBUGGER__
       end
       stop = @subsession_stack.pop
       served_tc = stop.tc
+      @ui.event :subsession_leaving
 
       if @subsession_stack.empty?
         DEBUGGER__.debug{ "Leave subsession" }
-        @ui.event :subsession_leaving
         @nested_stop_left = false
         @process_group.unlock
       else
