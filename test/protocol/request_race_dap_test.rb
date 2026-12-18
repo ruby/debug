@@ -45,6 +45,43 @@ module DEBUGGER__
     end
   end
 
+  class DAPReferenceAtNestedStopTest < ProtocolTestCase
+    include DAPRequestRaceHelper
+
+    PROGRAM = <<~RUBY
+       1| def m(x)
+       2|   y = x * 2
+       3|   y
+       4| end
+       5| outer = 10
+       6| outer
+    RUBY
+
+    # A scopes request sent with an evaluation, as for a watch and the variables view, reaches the session at the
+    # nested stop the evaluation hits.  Its frame there is m's frame, not the one the client got at line 6.
+    def test_a_frame_of_the_enclosing_stop_is_not_answered_at_a_nested_stop
+      run_protocol_scenario PROGRAM, cdp: false do
+        req_add_breakpoint 2
+        req_add_breakpoint 6
+        stopped = req_continue
+        thread = stopped.dig(:body, :threadId)
+        frame = top_frame(thread)
+        assert_equal 6, frame[:line]
+
+        evaluation = send_only('evaluate', expression: 'm(5)', frameId: frame[:id], context: 'watch')
+        scopes = send_only('scopes', frameId: frame[:id])
+        assert_not_nil await_stopped
+        res = await_response(scopes)
+        assert_equal false, res[:success], "scopes of line 6 answered at the stop in m: #{res.inspect}"
+
+        assert_equal true, await_response(send_only('continue', threadId: thread))[:success]
+        assert_equal true, await_response(evaluation)[:success]
+        assert_not_nil await_stopped # the stop at line 6 again
+        req_terminate_debuggee
+      end
+    end
+  end
+
   class DAPRequestAtThreadEndTest < ProtocolTestCase
     include DAPRequestRaceHelper
 

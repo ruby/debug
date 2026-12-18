@@ -816,9 +816,7 @@ module DEBUGGER__
 
     def event type, *args
       case type
-      when :subsession_entered
-        @dap_references&.start_stop
-      when :subsession_leaving, :replay_position_changed
+      when :subsession_entered, :subsession_leaving, :replay_position_changed
         @dap_references&.invalidate_stop
       when :load
         file_path, reloaded = *args
@@ -895,13 +893,9 @@ module DEBUGGER__
       @next_variable_id = 1
     end
 
-    def start_stop
-      # A nested stop needs its own IDs without invalidating the enclosing stop.
-      @frame_ids.clear
-    end
-
+    # At each enter and leave of a stop, nested ones too: a frame named by depth is another frame there.
     def invalidate_stop
-      start_stop
+      @frame_ids.clear
       @frames.clear
       @stop_variables.replace(1 => [:globals])
     end
