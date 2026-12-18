@@ -43,6 +43,16 @@ module DEBUGGER__
       res = await_response(send_only('stackTrace', threadId: thread_id))
       res.dig(:body, :stackFrames, 0)
     end
+
+    # The first stop (the pause at attach) comes after the responses that the reader thread gives itself, such as
+    # setBreakpoints: wait for it before them, so that a later wait for a stop does not take it.
+    def await_first_stop
+      assert_not_nil await_stopped, 'no stop at attach'
+    end
+
+    def thread_ids
+      await_response(send_only('threads')).dig(:body, :threads).map { |t| t[:id] }
+    end
   end
 
   class DAPReferenceAtNestedStopTest < ProtocolTestCase
@@ -60,7 +70,9 @@ module DEBUGGER__
     # A scopes request sent with an evaluation, as for a watch and the variables view, reaches the session at the
     # nested stop the evaluation hits.  Its frame there is m's frame, not the one the client got at line 6.
     def test_a_frame_of_the_enclosing_stop_is_not_answered_at_a_nested_stop
+      omit 'a breakpoint does not stop in an evaluation without TracePoint.allow_reentry' unless TracePoint.respond_to?(:allow_reentry)
       run_protocol_scenario PROGRAM, cdp: false do
+        await_first_stop
         req_add_breakpoint 2
         req_add_breakpoint 6
         stopped = req_continue
@@ -85,17 +97,18 @@ module DEBUGGER__
   class DAPRequestAfterContinueTest < ProtocolTestCase
     include DAPRequestRaceHelper
 
+    # Runs until the test creates the file.
     PROGRAM = <<~RUBY
-       1| a = 1
-       2| p a
-       3| 20.times do
-       4|   sleep 0.1
-       5| end
+       1| done = "\#{__FILE__}.done"
+       2| p done
+       3| sleep 0.01 until File.exist?(done)
     RUBY
 
-    # A watch evaluation sent right after continue, before its response, is answered while the program runs.
+    # A watch evaluation sent right after continue, before its response, is answered: the stop ends either before
+    # the reader takes it or after, but not before the session reads it.
     def test_a_request_for_a_stop_that_ended_is_answered_at_once
       run_protocol_scenario PROGRAM, cdp: false do
+        await_first_stop
         req_add_breakpoint 2
         stopped = req_continue
         thread = stopped.dig(:body, :threadId)
@@ -105,15 +118,18 @@ module DEBUGGER__
         continued = send_only('continue', threadId: thread)
         evaluation = send_only('evaluate', expression: '1 + 1', frameId: frame[:id], context: 'watch')
         assert_equal true, await_response(continued)[:success]
-        res = await_response(evaluation, 1)
+        res = await_response(evaluation)
         assert_not_nil res, 'no response while the program runs'
         assert_equal false, res[:success]
 
         # A request that needs a stop, sent while the program runs.
-        res = await_response(send_only('stackTrace', threadId: thread), 1)
+        res = await_response(send_only('stackTrace', threadId: thread))
         assert_not_nil res, 'no response while the program runs'
         assert_equal false, res[:success]
+        File.write("#{temp_file_path}.done", '')
       end
+    ensure
+      File.delete("#{temp_file_path}.done") if File.exist?("#{temp_file_path}.done")
     end
   end
 
@@ -132,6 +148,7 @@ module DEBUGGER__
     # The selected thread ends while the prompt waits: the stop ends, and the request read then still gets a response.
     def test_a_request_read_when_its_thread_ended_is_answered
       run_protocol_scenario PROGRAM, cdp: false do
+        await_first_stop
         req_add_breakpoint 2
         req_add_breakpoint 6
         stopped = req_continue
@@ -139,10 +156,13 @@ module DEBUGGER__
         frame = top_frame(worker)
         assert_equal 2, frame[:line]
 
+        # The killer sleeps before the evaluation ends; its line has no line event after the sleep, which the
+        # thread stopper would pause (as in ThreadEndAtItsStopTest).
         killer = '(Thread.new(Thread.current) { |w| sleep 0.5; w.kill }; sleep 0.1; :killer)'
         res = await_response(send_only('evaluate', expression: killer, frameId: frame[:id], context: 'repl'))
         assert_equal true, res[:success]
-        sleep 1
+        # The worker tells the session of its end before it leaves Thread.list, which the threads request reads.
+        sleep 0.01 while thread_ids.include?(worker)
         res = await_response(send_only('evaluate', expression: ':not_run', frameId: frame[:id], context: 'repl'))
         assert_not_nil res, 'no response to the request read when the thread ended'
         assert_equal false, res[:success]

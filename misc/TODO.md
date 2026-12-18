@@ -157,6 +157,12 @@
   `NameError` in the test, for example) is not shown:
   `ProtocolTestCase#execute_dap_scenario` kills the debuggee in its `ensure`
   and fails with "Expected the debuggee program to finish" instead.
+* The first stop of a DAP scenario (the pause at attach) can come after
+  the responses the reader thread gives itself (`setBreakpoints`,
+  `setExceptionBreakpoints`), and `find_response` drops the messages it
+  passes. A `req_continue` after them can take that first `stopped` event
+  for the stop it waits for. `request_race_dap_test.rb` waits for the first
+  stop before anything else; the other scenarios do not.
 * Selecting protocol tests with `-n` or `-t`
   (`ruby -Ilib -Itest test/protocol/threads_test.rb -t SomeTest`) prints
   nothing and exits 0, while running the whole file works.
