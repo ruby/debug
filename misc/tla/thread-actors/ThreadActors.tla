@@ -186,9 +186,10 @@ RPause ==
 -----------------------------------------------------------------------------
 (* The session actor *)
 
-EvalBusy(busy) == \E u \in Threads : \E i \in 1..Len(busy[u]) : busy[u][i].k = "eval"
+\* "evalw": an evaluation, or an inspection, that waited while a stop was deferred.
+EvalBusy(busy) == \E u \in Threads : \E i \in 1..Len(busy[u]) : busy[u][i].k \in {"eval", "evalw"}
 \* The other threads run: no stop is served, or an evaluation runs with them.
-WorldRuns == s.stops = <<>> \/ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k \in {"eval", "inspect"}
+WorldRuns == s.stops = <<>> \/ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k \in {"eval", "evalw", "inspect"}
 
 InStops(t, stops) == \E i \in 1..Len(stops) : stops[i].t = t
 
@@ -378,7 +379,24 @@ SInspect ==
   /\ bud' = [bud EXCEPT !.inspect = @ - 1]
   /\ UNCHANGED <<th, qevt, sig>>
 
-SNext == SRecv \/ SContinue \/ SEval \/ SQuery \/ SInspect \/ SSwitch
+\* An evaluation or an inspection that waits while a stop is deferred may wait for that thread (a lock it
+\* holds).  After a while (any time here) it is marked; an inspection is taken as an evaluation then.
+SCommandWaits ==
+  /\ s.mode = "pop" /\ s.deferred # <<>>
+  /\ \E u \in Threads : \E i \in 1..Len(s.busy[u]) :
+       /\ s.busy[u][i].k \in {"eval", "inspect"}
+       /\ s' = [s EXCEPT !.busy[u][i].k = "evalw"]
+  /\ UNCHANGED <<th, qevt, qcmd, stopper, sig, bud>>
+
+\* A deferred stop is served in a command that waited.
+SServeDeferred ==
+  /\ s.mode = "pop" /\ s.stops # <<>> /\ s.deferred # <<>>
+  /\ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k = "evalw"
+  /\ LET u == Head(s.deferred) IN
+     s' = [s EXCEPT !.stops = Append(@, Stop(u, Len(s.sw[u]))), !.deferred = Tail(@), !.sel = u, !.mode = "cmd"]
+  /\ UNCHANGED <<th, qevt, qcmd, stopper, sig, bud>>
+
+SNext == SRecv \/ SContinue \/ SEval \/ SQuery \/ SInspect \/ SCommandWaits \/ SServeDeferred \/ SSwitch
 
 -----------------------------------------------------------------------------
 GoodEnd ==
@@ -422,6 +440,8 @@ StopperOnlyInStop == stopper => s.stops # <<>>
 \* Reachability checks (each should be violated): the model is not vacuous.
 NotNested == Len(s.stops) < 2
 NotDeferred == s.deferred = <<>>
+NotCommandWaits == ~ENABLED SCommandWaits
+NotServeDeferred == ~ENABLED SServeDeferred
 NotDeferredInInspect == ~(s.deferred # <<>> /\ \E u \in Threads : \E i \in 1..Len(s.busy[u]) : s.busy[u][i].k = "inspect")
 NotPend == s.pend = <<>>
 NotSelPaused == ~(s.mode = "cmd" /\ s.sel # NoThread /\ s.sw[s.sel] # <<>> /\ Last(s.sw[s.sel]) = "pause")

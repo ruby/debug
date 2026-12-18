@@ -220,6 +220,46 @@ module DEBUGGER__
     end
   end
 
+  class InspectionWaitingForADeferredStopTest < ConsoleTestCase
+    def program
+      <<~RUBY
+       1| Thread.new { loop { sleep 0.1 } }
+       2| $m = Mutex.new
+       3| q = Queue.new
+       4| worker = Thread.new do
+       5|   q.pop
+       6|   $m.synchronize do
+       7|     a = 1
+       8|     a
+       9|   end
+      10| end
+      11| waker = Object.new
+      12| waker.define_singleton_method(:inspect) { q << 1; sleep 0.3; 'waker' }
+      13| locky = Object.new
+      14| locky.define_singleton_method(:inspect) { $m.synchronize { 'locky' } }
+      15| binding.b
+      16| worker.join
+      RUBY
+    end
+
+    # The worker stops holding the lock that `info` waits for; its stop cannot wait until `info` ends.
+    def test_the_stop_is_served_when_the_inspection_waits
+      omit 'needs Queue#pop(timeout:)' unless Thread::Queue.instance_method(:pop).parameters.any?{|_, n| n == :timeout}
+
+      debug_code(program) do
+        type 'b 7'
+        type 'c'
+        assert_line_num 15
+        type 'info'
+        assert_line_text(/the stop of another thread is served now/)
+        assert_line_num 7
+        type 'c'
+        assert_line_text(/locky = locky/)
+        type 'c'
+      end
+    end
+  end
+
   class ThreadEndWithAKeptReplyTest < ConsoleTestCase
     include BusyWorkerHelper
 

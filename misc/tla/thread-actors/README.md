@@ -8,7 +8,7 @@ In this design the session thread is the only owner of the control state. A thre
 
 - The thread stopper (a `:line` TracePoint) pauses a thread unless the thread runs a command of the session (`ThreadClient#executing?`). The thread always reports the pause and waits; the session answers a pause it does not need (the threads run again) with `:continue`. The stopper's enable flag is the one shared value left, and only a hint.
 - The session knows of each thread the waits not ended (`@waits`: `:stop` or `:pause`, innermost last) and the commands not served (`@sent`: kind, the stop depth it was sent at, the wait it went to). From these it decides whether a thread can take a command (`stopped_thread_client?`), which threads to resume, and whether a stop is served now, nested, or deferred.
-- An evaluation (`p`, `display`, ...) runs the other threads, and a stop of theirs meanwhile is served in it, as the evaluation may wait for them. An inspection (`bt`, `info`, `outline`, `trace object`) runs them too, as an `inspect` may wait for them (#877), but their stops are deferred until the stop at the prompt ends, as in rdbg 1.12.0.
+- An evaluation (`p`, `display`, ...) runs the other threads, and a stop of theirs meanwhile is served in it, as the evaluation may wait for them. An inspection (`bt`, `info`, `outline`, `trace object`) runs them too, as an `inspect` may wait for them (#877), but their stops are deferred until the stop at the prompt ends, as in rdbg 1.12.0. A command that runs the threads and does not end while a stop is deferred may wait for that stop's thread (a lock it holds, as in `InspectionWaitingForADeferredStopTest`): after a while (3 seconds on rdbg, any time in the model) it is marked, and the deferred stops are served in it as in an evaluation.
 - At a prompt the session takes the events that need none (pauses, loads, stops it defers, replies it keeps, thread ends), so that a thread paused meanwhile can be switched to.
 - A thread that ends tells the session by `:thread_end`. The session forgets its waits, answers each command it did not reply to, and ends its stops once no command sent there goes on.
 
@@ -26,24 +26,24 @@ The first three hold for the threads that have not ended: a command sent to a th
 
 - `ThreadActors.tla`: the model. A thread step reads or writes shared state (a queue, the stopper) once; a session step handles one event or one command atomically, as the session's state is its own and its sends only add to queues. The threads, trap handlers (a SIGURG pause and a user handler on the main thread) and TracePoint contexts are as in `../thread-control/DebugThreads.tla`. A `Thread#kill` (by program code or an evaluation, of a thread other than main) marks the thread; it ends at any later step, also while blocked on its queue.
 - `*.cfg`: the bounds. `small`, `load` and `sig` have the bounds of the configurations of the same name in `../thread-control/` (`sig` here has a load too); `big` has 3 threads. `kill`, `kill-sig` and `kill-big` add one `Thread#kill` to `small`, `sig` and `big`; `inspect` and `inspect-big` add one inspection to `small` and `big`, and `inspect-kill-sig` to `kill-sig`.
-- The `Not*` operators at the end are reachability checks: each should be violated, which shows that the model reaches nested stops, deferred stops, kept replies, a prompt at a paused thread, a nested stop in an evaluation, a SIGURG stop, a pause in a trap handler, a command sent to a thread whose reply is kept, and a stop deferred during an inspection.
+- The `Not*` operators at the end are reachability checks: each should be violated, which shows that the model reaches nested stops, deferred stops, kept replies, a prompt at a paused thread, a nested stop in an evaluation, a SIGURG stop, a pause in a trap handler, a command sent to a thread whose reply is kept, a stop deferred during an inspection, a command marked as waited, and a deferred stop served in it.
 
-## Results (TLC 2026-12-17)
+## Results (TLC 2026-12-18)
 
 | cfg | What | Result |
 |---|---|---|
-| `small` | 2 threads, 2 breakpoint hits, 1 evaluation, 1 query, 1 switch | no error, 1,455 states |
-| `load` | `small` and 1 load | no error, 4,252 states |
-| `sig` | `load`, 1 SIGURG pause and 1 user trap handler | no error, 148,822 states |
-| `big` | 3 threads, 3 breakpoint hits, 2 evaluations, 1 query, 1 load, 1 SIGURG, 1 user trap handler, 2 switches | no error, 18,803,124 states, depth 56 |
-| `kill` | `small` and 1 kill | no error, 4,722 states |
-| `kill-sig` | `sig` and 1 kill | no error, 465,438 states |
-| `inspect` | `small` and 1 inspection | no error, 3,553 states |
-| `inspect-kill-sig` | `kill-sig` and 1 inspection | no error, 1,196,193 states |
-| `inspect-big` | `big` and 1 inspection | no error, 53,579,451 states, depth 60 |
-| `kill-big` | `big` and 1 kill | no error, 109,081,952 states, depth 57 (42 minutes, 6 workers) |
+| `small` | 2 threads, 2 breakpoint hits, 1 evaluation, 1 query, 1 switch | no error, 1,561 states |
+| `load` | `small` and 1 load | no error, 4,596 states |
+| `sig` | `load`, 1 SIGURG pause and 1 user trap handler | no error, 179,054 states |
+| `big` | 3 threads, 3 breakpoint hits, 2 evaluations, 1 query, 1 load, 1 SIGURG, 1 user trap handler, 2 switches | no error, 34,794,107 states, depth 56 (15 minutes, 6 workers) |
+| `kill` | `small` and 1 kill | no error, 5,061 states |
+| `kill-sig` | `sig` and 1 kill | no error, 559,558 states |
+| `inspect` | `small` and 1 inspection | no error, 4,057 states |
+| `inspect-kill-sig` | `kill-sig` and 1 inspection | no error, 1,632,934 states |
+| `inspect-big` | `big` and 1 inspection | no error, 121,160,834 states, depth 60 (58 minutes) |
+| `kill-big` | `big` and 1 kill | no error, 199,754,379 states, depth 57 (1 hour 46 minutes) |
 
-Without a kill or an inspection the model gives the same state counts as before kills were added.
+Before a waiting command could be marked (2026-12-17) the counts were 1,455 (`small`), 4,252, 148,822, 18,803,124 (`big`), 4,722, 465,438, 3,553, 1,196,193, 53,579,451 and 109,081,952.
 
 The same bounds in `../thread-control/` give 1.6 to 14 million states, or stop at F1–F3.
 
