@@ -296,8 +296,8 @@ module DEBUGGER__
     # A command sent to a thread at a wait: depth is the number of stops served then, level the wait it went to.
     # An :eval or an :inspect runs with the other threads restarted; a stop in an :eval is served in it.
     # A reply that came while a stop nested above is kept until it is served: the thread waits for that,
-    # not as a pause.
-    SentCommand = Struct.new(:kind, :depth, :level, :replied)
+    # not as a pause.  waited: it ran on while a stop was deferred (see #pop_event).
+    SentCommand = Struct.new(:kind, :depth, :level, :replied, :waited)
 
     def session_server_main
       while evt = next_event
@@ -319,12 +319,33 @@ module DEBUGGER__
           end
           return evt
         end
-        if !in_subsession? && (evt = @deferred_suspends.shift)
+        if (!in_subsession? || running_commands.any?(&:waited)) && (evt = @deferred_suspends.shift)
           return evt
         end
-        return nil unless evt = @held_events.shift || @q_evt.pop
+        return nil unless evt = @held_events.shift || pop_event
+        next if evt == :inspection_waits
         return evt if receive_event(evt)
       end
+    end
+
+    QUEUE_POP_TIMEOUT = Thread::Queue.instance_method(:pop).parameters.any?{|_, name| name == :timeout}
+    COMMAND_PATIENCE = 3 # seconds
+
+    private def running_commands
+      @sent.each_value.flat_map{|cmds| cmds.reject(&:replied)}
+    end
+
+    # A command that runs the other threads and waits while a stop is deferred may wait for that thread
+    # (a lock it holds): after a while it is marked as waited, and the deferred stops are served in it, as in
+    # an evaluation.  Returns :inspection_waits then.
+    private def pop_event
+      cmds = running_commands.select{|c| c.kind == :eval || c.kind == :inspect}
+      return @q_evt.pop unless QUEUE_POP_TIMEOUT && !@deferred_suspends.empty? && !cmds.empty?
+      evt = @q_evt.pop(timeout: COMMAND_PATIENCE)
+      return evt if evt || @q_evt.closed?
+      cmds.each{|c| c.kind = :eval; c.waited = true}
+      @ui.puts "(The command still runs: the stop of another thread is served now, as it may wait for that thread.)"
+      :inspection_waits
     end
 
     # Records what the event tells; returns whether it is to be served now.
@@ -485,7 +506,7 @@ module DEBUGGER__
     end
 
     private def send_command tc, req, kind
-      @sent[tc] << SentCommand.new(kind, @subsession_stack.size, @waits[tc].size, false)
+      @sent[tc] << SentCommand.new(kind, @subsession_stack.size, @waits[tc].size, false, false)
       tc << req
     end
 

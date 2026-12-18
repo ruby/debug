@@ -3,10 +3,9 @@
 ## Basic functionality
 
 * Support Fibers and Ractors
-* `bt`, `info`, `outline` and `trace object` run the other threads, as an
-  `inspect` may wait for them (#877), but a stop of theirs waits until the
-  stop at the prompt ends: an `inspect` that waits for that thread hangs.
-  Not reproduced.
+* A command that waits for a thread whose stop is deferred (see
+  `Session#pop_event`) waits 3 seconds before the stop is served, and on
+  Ruby before 3.2 (no `Queue#pop(timeout:)`) for ever.
 * The IRB console evaluates in the session thread, which takes no event
   meanwhile: a thread that the thread stopper caught just before the
   evaluation began stays paused until it ends, and an evaluation that waits
