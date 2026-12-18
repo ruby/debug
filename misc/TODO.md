@@ -153,6 +153,10 @@
   requiring `server_dap.rb` in `DAPOverwrittenClassMethod`. The same test
   passed in the subsequent full schema-enabled protocol run and in isolation.
   The crash happened during the handshake, before the first breakpoint reply.
+* An exception other than an assertion failure in a DAP scenario (a
+  `NameError` in the test, for example) is not shown:
+  `ProtocolTestCase#execute_dap_scenario` kills the debuggee in its `ensure`
+  and fails with "Expected the debuggee program to finish" instead.
 * Selecting protocol tests with `-n` or `-t`
   (`ruby -Ilib -Itest test/protocol/threads_test.rb -t SomeTest`) prints
   nothing and exits 0, while running the whole file works.
