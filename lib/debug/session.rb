@@ -1820,26 +1820,55 @@ module DEBUGGER__
     BREAK_KEYWORDS = %w(if: do: pre: path: log:).freeze
     BREAK_KEYWORD = /(?:\A|\s+)(#{Regexp.union(BREAK_KEYWORDS).source})(?=\s|\z)/
 
+    # Character ranges of the string and regexp literal contents in src.
+    private def literal_ranges src
+      require 'ripper'
+      Ripper.lex(src).filter_map{|(_, col), type, tok|
+        next unless type == :on_tstring_content
+        b = src.byteslice(0, col).size
+        b...(b + tok.size)
+      }
+    end
+
     private def parse_break type, arg
       mode = :sig
       expr = Hash.new{|h, k| h[k] = []}
-      # The split keeps each keyword at an odd index.
-      arg.split(BREAK_KEYWORD, -1).each_with_index{|s, i|
-        if i.odd?
-          if s == 'log:' && (mode == :do || mode == :pre)
-            # v1.11.2 had no log:, so there it is part of the command.
-            expr[mode] << s
-          else
-            mode = s[0..-2].to_sym
-          end
-        elsif mode == :log
-          # a log message keeps its spaces
+      add = -> s do
+        case mode
+        when :sig
+          words = s.split(' ')
+          expr[:sig].concat words unless words.empty?
+        when :log
           expr[:log] << s.strip
         else
-          words = s.split(' ')
-          expr[mode].concat words unless words.empty?
+          s = s.strip
+          expr[mode] << s unless s.empty?
         end
-      }
+      end
+
+      start = 0 # where the current part begins
+      search = 0
+      literals = nil
+
+      while (m = BREAK_KEYWORD.match(arg, search))
+        # A keyword in a string literal of a Ruby expression or a command does not end it.
+        if literals&.any?{|r| r.cover?(m.begin(1) - start)}
+          search = m.end(0)
+          next
+        end
+
+        add.(arg[start...m.begin(0)])
+        if m[1] == 'log:' && (mode == :do || mode == :pre)
+          # v1.11.2 had no log:, so there it is part of the command.
+          expr[mode] << m[1]
+        else
+          mode = m[1][0..-2].to_sym
+        end
+
+        start = search = m.end(0)
+        literals = (mode == :if || mode == :do || mode == :pre) ? literal_ranges(arg[start..]) : nil
+      end
+      add.(arg[start..])
       expr.default_proc = nil
       expr = expr.transform_values{|v| v.join(' ')}
 

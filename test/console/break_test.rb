@@ -613,6 +613,35 @@ module DEBUGGER__
         type 'c'
       end
     end
+
+    def test_break_keyword_in_a_string_of_the_condition_is_part_of_it
+      debug_code(program) do
+        type 'break 9 if: s != " do: "'
+        assert_line_text(/BP - Line  .*:9 \(line\) if: s != " do: "/)
+        type 'c'
+        assert_line_num 9
+        type 'c'
+      end
+    end
+
+    def test_break_condition_keeps_spaces_in_a_string
+      debug_code(program) do
+        type 'break 9 if: "a  b".size == 4'
+        type 'c'
+        assert_line_num 9
+        type 'c'
+      end
+    end
+
+    def test_break_command_keeps_spaces_in_a_string
+      debug_code(program) do
+        type 'break 6 do: p "x  y"'
+        type 'break 9'
+        type 'c'
+        assert_line_text(/"x  y"/)
+        type 'c'
+      end
+    end
   end
 
   #
