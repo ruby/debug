@@ -89,16 +89,16 @@ module DEBUGGER__
 
       private def get_command line
         case line.chomp
-        when /\A(\s*[a-z]+)(\s.*)?\z$/
+        when /\A(\s*[a-z]+)(\s.*)?\z/m
           return $1.strip, $2
         else
           line.strip
         end
       end
 
-      def readline prompt
+      def readline prompt, local_variables: []
         readline_setup prompt do
-          Reline.readmultiline(prompt, true){ true }
+          Reline.readmultiline(prompt, true){|buff| input_complete?(buff, local_variables) }
         end
       end
 
@@ -131,9 +131,9 @@ module DEBUGGER__
           }
         end
 
-        def readline prompt
+        def readline prompt, local_variables: []
           readline_setup
-          Readline.readline(prompt, true)
+          read_lines(local_variables){ Readline.readline(prompt, true) }
         end
 
         def history
@@ -141,15 +141,55 @@ module DEBUGGER__
         end
 
       rescue LoadError
-        def readline prompt
-          print prompt
-          $stdin.gets
+        def readline prompt, local_variables: []
+          read_lines(local_variables){ print prompt; $stdin.gets }
         end
 
         def history
           nil
         end
       end
+    end
+
+    # Whether the input is complete, or Ruby code in it needs more lines, as irb decides.
+    def input_complete? buff, local_variables
+      return true unless (code = ruby_code(buff)) && (lex = ruby_lex)
+      code += "\n" unless code.end_with?("\n")
+      lex.check_code_state(code, local_variables: local_variables)[2]
+    rescue StandardError
+      true
+    end
+
+    # The Ruby code in the input: all of it, or what follows a command taking a Ruby expression.
+    private def ruby_code buff
+      return unless /\A\s*(\S+)(?:\s+(.*))?\z/m =~ buff
+      name, rest = $1, $2
+      if DEBUGGER__.commands.key?(name)
+        rest if DEBUGGER__.ruby_arg_commands.include?(name)
+      else
+        buff
+      end
+    end
+
+    # irb's lexer, from the irb that ships with Ruby 3.3 or a later irb gem.
+    private def ruby_lex
+      return @ruby_lex if defined?(@ruby_lex)
+      @ruby_lex = begin
+        require 'irb/ruby-lex'
+        IRB::RubyLex.new if defined?(IRB::RubyLex) && IRB::RubyLex.method_defined?(:check_code_state)
+      rescue LoadError, StandardError
+        nil
+      end
+    end
+
+    private def read_lines local_variables
+      return unless (input = yield)
+      input = input.chomp
+      until input_complete?(input, local_variables)
+        break unless (line = yield)
+        input = "#{input}\n#{line.chomp}"
+      end
+      input
     end
 
     def history_file
@@ -200,11 +240,11 @@ module DEBUGGER__
         if !added_records.empty? && !path.empty?
           orig_records = read_history_file
           open(history_file(), 'w'){|f|
-            (orig_records + added_records).last(max).each{|line|
+            (history_entries(orig_records) + added_records).last(max).each{|record|
               # Use scrub to handle encoding issues gracefully
-              scrubbed_line = line.scrub.strip
-              if !line.start_with?(FH) && !scrubbed_line.empty?
-                f.puts scrubbed_line
+              scrubbed = record.scrub.strip
+              if !record.start_with?(FH) && !scrubbed.empty?
+                f.puts scrubbed.gsub("\n", "\\\n")
               end
             }
           }
@@ -213,13 +253,19 @@ module DEBUGGER__
     end
 
     def load_history
-      read_history_file.each{|line|
-        # Use scrub to handle encoding issues gracefully, then strip
-        line.scrub!
-        line.strip!
-        history << line unless line.empty?
-      } if history.empty?
+      if history.empty?
+        history_entries(read_history_file).each{|record|
+          history << record unless record.empty?
+        }
+      end
       history.count
+    end
+
+    # A line ending with a backslash goes on in the next line, as irb saves multi-line input.
+    private def history_entries lines
+      lines.map{|line| line.scrub.rstrip}.slice_after{|line| !line.end_with?("\\")}.map{|ls|
+        ls.map{|line| line.delete_suffix("\\")}.join("\n").strip
+      }
     end
   end # class Console
 end

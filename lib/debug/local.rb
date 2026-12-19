@@ -102,7 +102,7 @@ module DEBUGGER__
       end
 
       setup_interrupt do
-        (@console.readline(prompt) || 'quit').strip
+        (@console.readline(prompt, local_variables: SESSION.input_local_variables) || 'quit').strip
       end
     end
 

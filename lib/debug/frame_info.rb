@@ -149,6 +149,14 @@ module DEBUGGER__
       end
     end
 
+    def local_variable_names
+      if lvars = self._local_variables
+        lvars.keys
+      elsif b = self.binding
+        b.local_variables
+      end
+    end
+
     def iseq_parameters_info
       case frame_type
       when :block, :method

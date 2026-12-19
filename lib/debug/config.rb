@@ -586,6 +586,7 @@ module DEBUGGER__
     helps = Hash.new{|h, k| h[k] = []}
     desc = cat = nil
     cmds = Hash.new
+    ruby_arg_cmds = []
 
     File.read(File.join(__dir__, 'session.rb'), encoding: Encoding::UTF_8).each_line do |line|
       case line
@@ -606,6 +607,7 @@ module DEBUGGER__
         ws.each{|w|
           cmds[w] = max_w
         }
+        ruby_arg_cmds.concat ws if /\bruby_arg: true\b/ =~ line
       when /\A\s+# (\s*\*.+)/
         if desc
           desc << "\n" + $1
@@ -615,6 +617,7 @@ module DEBUGGER__
       end
     end
     @commands = cmds
+    @ruby_arg_commands = ruby_arg_cmds
     @helps = helps
   end
 
@@ -624,6 +627,11 @@ module DEBUGGER__
 
   def self.commands
     (defined?(@commands) && @commands) || (parse_help; @commands)
+  end
+
+  # The commands whose argument is a Ruby expression.
+  def self.ruby_arg_commands
+    (defined?(@ruby_arg_commands) && @ruby_arg_commands) || (parse_help; @ruby_arg_commands)
   end
 
   def self.help
