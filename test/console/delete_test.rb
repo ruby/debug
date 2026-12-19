@@ -38,6 +38,21 @@ module DEBUGGER__
       end
     end
 
+    def test_delete_with_a_non_number_deletes_nothing
+      debug_code(program) do
+        type 'b 2'
+        type 'b 3'
+        type 'del abc1'
+        assert_line_text(/unknown breakpoint number: abc1/)
+        type 'b'
+        assert_line_text([
+          /\#0  BP \- Line  .*/,
+          /\#1  BP \- Line  .*/
+        ])
+        type 'kill!'
+      end
+    end
+
     def test_delete_keeps_current_breakpoints_if_not_confirmed
       debug_code(program) do
         type 'b 2'

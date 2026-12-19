@@ -52,6 +52,18 @@ module DEBUGGER__
       end
     end
 
+    def test_undisplay_with_a_non_number_keeps_the_settings
+      debug_code(program) do
+        type "display a"
+        type "undisplay foo"
+        assert_line_text(/unknown display number: foo/)
+        type "continue"
+        assert_line_text(/0: a = 1/)
+
+        type 'kill!'
+      end
+    end
+
     def test_undisplay_without_expression_deletes_all_display_settings
       debug_code(program) do
         type "display a"

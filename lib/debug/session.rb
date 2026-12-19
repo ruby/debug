@@ -1054,10 +1054,10 @@ module DEBUGGER__
           if ask "Remove all breakpoints?", 'N'
             delete_bp
           end
-        when /\d+/
+        when /\A\d+\s*\z/
           bp = delete_bp arg.to_i
         else
-          nil
+          @ui.puts "unknown breakpoint number: #{arg}"
         end
         @ui.puts "deleted: \##{bp[0]} #{bp[1]}" if bp
         :retry
@@ -1251,7 +1251,7 @@ module DEBUGGER__
       #   * Remove a specified display setting.
       register_command 'undisplay', postmortem: false, unsafe: false do |arg|
         case arg
-        when /(\d+)/
+        when /\A(\d+)\s*\z/
           if @displays[n = $1.to_i]
             @displays.delete_at n
           end
@@ -1260,6 +1260,9 @@ module DEBUGGER__
           if ask "clear all?", 'N'
             @displays.clear
           end
+          :retry
+        else
+          @ui.puts "unknown display number: #{arg}"
           :retry
         end
       end
@@ -1433,7 +1436,7 @@ module DEBUGGER__
         case arg
         when nil, 'list', 'l'
           thread_list
-        when /(\d+)/
+        when /\A(\d+)\s*\z/
           switch_thread $1.to_i
         else
           @ui.puts "unknown thread command: #{arg}"
