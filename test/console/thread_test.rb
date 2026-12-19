@@ -375,6 +375,7 @@ module DEBUGGER__
         @scenario.push(Proc.new { sleep 1 })
         type 'p :not_run'
         assert_line_text(/dead> ended\./)
+        assert_line_text('The stop has ended: `p :not_run` is not run.')
         assert_line_num 6
         type 'c'
       end

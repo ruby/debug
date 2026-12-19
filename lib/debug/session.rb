@@ -811,7 +811,12 @@ module DEBUGGER__
 
       # The command is dropped when the stop ended meanwhile; a protocol request still needs its response.
       if take_quiet_events == :left
-        @ui.respond line, success: false, message: 'notStopped' if Hash === line
+        case line
+        when Hash
+          @ui.respond line, success: false, message: 'notStopped'
+        when String
+          @ui.puts "The stop has ended: `#{line.strip}` is not run." unless line.strip.empty?
+        end
         return
       end
 
