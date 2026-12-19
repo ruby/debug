@@ -100,6 +100,16 @@
   skipped loading under `bundle exec`. Not with the released gem.
 * `RUBY_DEBUG_COMMANDS='p 1;; p 2'` with `-e 'p 3'` runs `p 2p 3`: the two
   are joined without a separator (`config.rb`). v1.11.2 is the same.
+* A breakpoint on a line with a one-line block stops on the line and again
+  each time the block runs, so `next` from `big = Array.new(10_000) { |i| i }`
+  stops 10,000 times on that line. `TracePoint#enable(target:, target_line:)`
+  also hooks the iseqs nested in its target on the line
+  (`iseq_add_local_tracepoint_i` in Ruby's `iseq.c`). v1.11.2 is the same,
+  except on a method's first line, which it hooks as `:call`. #1245 (closed)
+  hooked the outermost iseq only and went on at once when the hook fired in a
+  frame labeled `block in ...`, about 1.3 us a pass; a logpoint there then no
+  longer prints each pass. A way for the TracePoint to leave the nested
+  iseqs out would avoid that check.
 
 ## Debug port
 
