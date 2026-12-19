@@ -216,10 +216,13 @@ module DEBUGGER__
 
       def initialize(iseq, event, line)
         @iseq, @event, @line = iseq, event, line
-        # A targeted :line TracePoint also fires in the iseqs nested in its target.
-        @nested = event == :line ? LineBreakpoint.nested_iseqs(iseq, line) : []
+        # A targeted :line TracePoint also fires in the iseqs nested in its target,
+        # as each time a one-line block on the line runs: it stops on the line only.
+        # The frame's label tells a block apart, without the cost of its iseq on each pass.
+        @block_level = LineBreakpoint.block_level(iseq.label) if event == :line && !LineBreakpoint.nested_iseqs(iseq, line).empty?
         @breakpoints = []
         @tp = TracePoint.new(event) do |tp|
+          next if @block_level && LineBreakpoint.block_level(caller_locations(1, 1).first.label) != @block_level
           hits = breakpoints_for_stop(tp)
           next if hits.empty?
 
@@ -244,9 +247,9 @@ module DEBUGGER__
         end
       end
 
-      # Whether the hook fires in a frame of iseq.
+      # Whether the hook stops in a frame of iseq.
       def fires_in?(iseq)
-        iseq.same_iseq?(@iseq) || @nested.any? { |nested| iseq.same_iseq?(nested) }
+        iseq&.same_iseq?(@iseq)
       end
 
       def remove(bp)
@@ -306,7 +309,6 @@ module DEBUGGER__
 
       @iseq = nil
       @type = nil
-      @also = [] # [[iseq, event], ...] other iseqs that stop on the line
       @hooks = []
 
       super(cond, command, path, do_enable: false, owner: owner, hit_condition: hit_condition)
@@ -342,7 +344,7 @@ module DEBUGGER__
 
       SESSION.synchronize_line_breakpoints do
         if @hooks.empty?
-          @hooks = [[@iseq, @type], *@also].map { |iseq, event| SESSION.add_line_breakpoint_hook(self, iseq, event) }
+          @hooks = [SESSION.add_line_breakpoint_hook(self, @iseq, @type)]
         end
       end
     end
@@ -354,12 +356,11 @@ module DEBUGGER__
       end
     end
 
-    def activate iseq, event, line, also = []
+    def activate iseq, event, line
       @iseq = iseq
       @type = event
       @line = line
       @path = iseq.absolute_path
-      @also = also
 
       update_key
       enable
@@ -422,9 +423,15 @@ module DEBUGGER__
       nearest = LineBreakpoint.nearest_iseq(candidates, line, @hook_call)
 
       if nearest
-        (iseq, event), *also = LineBreakpoint.stop_targets(candidates, line, nearest)
-        activate(iseq, event, nearest.line, also) if iseq
+        iseq, event = LineBreakpoint.stop_target(candidates, line, nearest)
+        activate(iseq, event, nearest.line) if iseq
       end
+    end
+
+    # 0 for "foo", 1 for "block in foo", n for "block (n levels) in foo".
+    def self.block_level label
+      return 0 unless label.start_with?('block ')
+      label[/\Ablock \((\d+) levels\)/, 1]&.to_i || 1
     end
 
     # The iseqs nested in iseq that contain line.
@@ -461,14 +468,14 @@ module DEBUGGER__
       (first <=> other_first) < 0
     end
 
-    # [[iseq, event], ...] to hook, the outermost first: nearest, and if it is on the
-    # line, every iseq that stops there, as a method and the one-line blocks in it
-    # do. A :line hook covers the iseqs nested in its own, so they are left out,
-    # as are copies of the same code a reload leaves. A "def" line stops on the call only.
-    def self.stop_targets candidates, line, nearest
+    # [iseq, event] to hook: nearest, and if it is on the line, the outermost iseq that
+    # stops there, as a method around the one-line blocks in it: the line stops once,
+    # also when its block does not run, and not each time the block runs.
+    # A "def" line stops on the call only.
+    def self.stop_target candidates, line, nearest
       event = stop_event(nearest.events)
-      return [] unless event
-      return [[nearest.iseq, event]] if nearest.line != line || def_line?(nearest.iseq, nearest.events, line)
+      return unless event
+      return [nearest.iseq, event] if nearest.line != line || def_line?(nearest.iseq, nearest.events, line)
 
       exact = candidates.filter_map do |iseq, line_events|
         events = line_events[line]
@@ -476,18 +483,8 @@ module DEBUGGER__
         first, last = iseq.code_location.each_slice(2).to_a
         [iseq, ev, first, last]
       end
-      exact.sort_by! { |_, _, first, last| [first, last.map(&:-@)] }
-
-      picked = []
-      exact.each do |target|
-        _, _, first, last = target
-        covered = picked.any? { |_, pev, pfirst, plast|
-          (pfirst == first && plast == last) ||
-            (pev == :line && (first <=> pfirst) >= 0 && (last <=> plast) <= 0)
-        }
-        picked << target unless covered
-      end
-      picked.map { |iseq, ev, _, _| [iseq, ev] }
+      iseq, ev, = exact.min_by { |_, _, first, last| [first, last.map(&:-@)] }
+      [iseq, ev]
     end
 
     private_class_method def self.def_line? iseq, events, line

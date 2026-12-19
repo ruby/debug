@@ -183,8 +183,7 @@ module DEBUGGER__
            (hooks = @line_breakpoint_hooks[[file, line]] || @line_breakpoint_hooks[[realpath(file), line]])
           event = tp.event
           iseq = DEBUGGER__.capture_frames(__dir__).first&.iseq
-          hook = iseq && (hooks.find { |candidate| candidate.event == event && iseq.same_iseq?(candidate.iseq) } ||
-                          hooks.find { |candidate| candidate.event == event && candidate.fires_in?(iseq) })
+          hook = iseq && hooks.find { |candidate| candidate.event == event && candidate.fires_in?(iseq) }
           return true if hook&.suspend_on?(tp)
         end
       else
