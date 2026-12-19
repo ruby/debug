@@ -156,6 +156,33 @@ module DEBUGGER__
       ENV['RUBYOPT'] = previous_rubyopt
     end
 
+    def test_completion_with_types
+      program = <<~RUBY
+        1| list = [1, 2]
+        2| __LINE__
+      RUBY
+
+      typed = nil
+      run_protocol_scenario program, cdp: false do
+        req_add_breakpoint 2
+        req_continue
+
+        stack = send_dap_request 'stackTrace', threadId: 1
+        frame = stack.dig(:body, :stackFrames, 0, :id)
+        # The debuggee's completor, as the completion request would load it.
+        expression = %q{require File.join(File.dirname($LOADED_FEATURES.grep(%r{/debug/session\.rb\z}).first), 'ruby_completion'); DEBUGGER__::RubyCompletion.completor.inspect}
+        completor = send_dap_request 'evaluate', frameId: frame, expression: expression, context: 'repl'
+        if (typed = completor.dig(:body, :result) == '":type"')
+          target = completion_targets(frame, text: 'list.first.ti', column: 14).find { |t| t[:label] == 'list.first.times' }
+          assert_equal 'times', target&.fetch(:text)
+          assert_includes completion_labels(frame, text: "y = list\ny.first.ti", column: 11, line: 2), 'y.first.times'
+        end
+
+        req_terminate_debuggee
+      end
+      omit 'repl_type_completor does not load in the debuggee' unless typed
+    end
+
     def attach_to_dap_server
       super(initialize_arguments: @dap_client_id ? {clientID: @dap_client_id} : {})
     end

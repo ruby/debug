@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'json'
-require 'irb/completion'
 require 'tmpdir'
 require 'fileutils'
 
@@ -1141,7 +1140,9 @@ module DEBUGGER__
         return fail_response req, message: 'Completion column splits a UTF-16 character' unless prefix.valid_encoding?
 
         line_offset = lines.take(line_index).sum { |previous| previous.encode(Encoding::UTF_16LE).bytesize / 2 + 1 }
-        request_tc [:dap, :completions, req, fid, prefix.encode(Encoding::UTF_8), line_offset + column_offset], tc
+        # With the lines before the cursor: the type completor reads them, as `y = list\ny.fi`.
+        before = (lines.take(line_index) << prefix.encode(Encoding::UTF_8)).join("\n")
+        request_tc [:dap, :completions, req, fid, before, line_offset + column_offset], tc
       else
         if respond_to? mid = "custom_dap_request_#{req['command']}"
           __send__ mid, req
@@ -1252,13 +1253,6 @@ module DEBUGGER__
 
   class ThreadClient
     MAX_LENGTH = 180
-
-    # IRB::InputCompletor is deprecated in favor of IRB::RegexpCompletor.
-    COMPLETOR = if defined?(IRB::RegexpCompletor)
-                  IRB::RegexpCompletor.new
-                else
-                  IRB::InputCompletor
-                end
 
     def value_inspect obj, short: true
       # TODO: max length should be configuarable?
@@ -1502,7 +1496,8 @@ module DEBUGGER__
         b = fid.nil? ? TOPLEVEL_BINDING : get_frame(fid)&.binding
 
         if b && word = text[/[^\s{]+\z/]
-          words = COMPLETOR.retrieve_completion_data(word, bind: b, doc_namespace: false).compact
+          require_relative 'ruby_completion'
+          words = RubyCompletion.candidates(text.delete_suffix(word), word, b)
         end
 
         event! :protocol_result, :completions, req, targets: (words || []).map{|phrase|
