@@ -1489,7 +1489,7 @@ module DEBUGGER__
         case arg&.downcase
         when '', nil
           ::DEBUGGER__.open nonstop: true
-        when /\A(\d+)z/
+        when /\A(\d+)\z/
           ::DEBUGGER__.open_tcp host: nil, port: $1.to_i, nonstop: true
         when /\A(.+):(\d+)\z/
           ::DEBUGGER__.open_tcp host: $1, port: $2.to_i, nonstop: true
