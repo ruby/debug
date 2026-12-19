@@ -2,6 +2,7 @@
 
 require 'socket'
 require 'io/console/size'
+require 'io/wait'
 
 require_relative 'config'
 require_relative 'version'
@@ -119,6 +120,10 @@ module DEBUGGER__
       @multi_process = false
       @pid = nil
       @console = Console.new
+      @console.ruby_completer = -> preposing, target { complete_ruby preposing, target }
+      # Lines read while waiting for a completion, for #connect.
+      @pending_lines = []
+      @completion_id = 0
 
       case argv.size
       when 0
@@ -193,6 +198,33 @@ module DEBUGGER__
       @s = Socket.tcp(host, port)
     end
 
+    def self.decode_word str
+      str.gsub(/\\(.)/){ {'n' => "\n", 's' => ' '}[$1] || $1 }
+    end
+
+    COMPLETION_TIMEOUT = 3 # seconds; a later answer is dropped
+
+    # Asks the debuggee for the candidates to complete a Ruby expression with.
+    def complete_ruby preposing, target
+      return [] unless @pid
+      id = (@completion_id += 1)
+      send "complete #{@pid} #{id} #{target.size} #{Client.encode_command(preposing + target)}"
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + COMPLETION_TIMEOUT
+
+      while (rest = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) > 0 && @s.wait_readable(rest)
+        break unless line = @s.gets
+        case line.chomp
+        when /\Acompletion \d+ #{id}(?: (.*))?\z/
+          return ($1 || '').split(' ').map{|w| Client.decode_word(w)}
+        when /\Acompletion /
+          # The answer to an earlier request, which was given up.
+        else
+          @pending_lines << line
+        end
+      end
+      []
+    end
+
     def send msg
       p send: msg if $VERBOSE
       @s.puts msg
@@ -213,7 +245,7 @@ module DEBUGGER__
         @width = 80
       end
 
-      while line = @s.gets
+      while line = (@pending_lines.shift || @s.gets)
         p recv: line if $VERBOSE
         case line
 
@@ -247,6 +279,9 @@ module DEBUGGER__
           pid = $1
           print $2
           send "answer #{pid} #{$stdin.gets || ''}"
+
+        when /^completion /
+          # The answer to a request that was given up.
 
         when /^quit/
           raise 'quit'

@@ -190,10 +190,17 @@ module DEBUGGER__
       end
     end
 
-    # The remote client asks the debuggee instead.
+    # Where the remote client asks the debuggee for Ruby candidates: called with preposing and target.
+    attr_writer :ruby_completer
+
     private def ruby_candidates preposing, target
-      return [] unless defined?(SESSION) && SESSION.respond_to?(:ruby_completion_candidates)
-      SESSION.ruby_completion_candidates(preposing, target)
+      if @ruby_completer
+        @ruby_completer.call(preposing, target)
+      elsif defined?(SESSION) && SESSION.respond_to?(:ruby_completion_candidates)
+        SESSION.ruby_completion_candidates(preposing, target)
+      else
+        []
+      end
     end
 
     private def ruby_lex
