@@ -119,6 +119,16 @@
   "uri"`) leaves the DAP methods installed on the server (`extend(UI_DAP)`
   in `server.rb` is permanent), so the next `rdbg -A` gets DAP framing.
   v1.11.2 is the same.
+* A `p` result can come after the next prompt, with several threads. An
+  evaluation runs with the other threads restarted; a stop of another
+  thread meanwhile is served at once, as a stop in the evaluation
+  (`serve_now?`), and the result is kept until that stop ends
+  (`reply_now?`): it is shown after the next command typed there. Seen
+  9 times in 2 runs of a client sending random `p`, `thread N`, `n`, `c`
+  and Ctrl-C to 3 threads stopping at `binding.b`, none in 4 runs with
+  1 thread; v1.11.1 too. A fix: keep such a stop until the evaluation
+  ends, unless the evaluation waits long (as `pop_event` does), and say
+  which command a late result is of.
 * `rdbg -O --nonstop` on a UNIX socket, a program that forks before a
   client connects: the child opens its own server on the same socket
   path, the client connects to the child, and the parent waits at its
