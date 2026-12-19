@@ -1253,6 +1253,13 @@ module DEBUGGER__
   class ThreadClient
     MAX_LENGTH = 180
 
+    # IRB::InputCompletor is deprecated in favor of IRB::RegexpCompletor.
+    COMPLETOR = if defined?(IRB::RegexpCompletor)
+                  IRB::RegexpCompletor.new
+                else
+                  IRB::InputCompletor
+                end
+
     def value_inspect obj, short: true
       # TODO: max length should be configuarable?
       str = DEBUGGER__.safe_inspect obj, short: short, max_length: MAX_LENGTH
@@ -1495,7 +1502,7 @@ module DEBUGGER__
         b = fid.nil? ? TOPLEVEL_BINDING : get_frame(fid)&.binding
 
         if b && word = text[/[^\s{]+\z/]
-          words = IRB::InputCompletor::retrieve_completion_data(word, bind: b).compact
+          words = COMPLETOR.retrieve_completion_data(word, bind: b, doc_namespace: false).compact
         end
 
         event! :protocol_result, :completions, req, targets: (words || []).map{|phrase|
