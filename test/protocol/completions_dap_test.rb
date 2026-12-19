@@ -133,6 +133,29 @@ module DEBUGGER__
       end
     end
 
+    def test_completions_do_not_warn_about_deprecated_input_completor
+      program = <<~RUBY
+        1| dap_first = 1
+        2| dap_first.to_s
+      RUBY
+
+      previous_rubyopt = ENV['RUBYOPT']
+      ENV['RUBYOPT'] = [previous_rubyopt, '-w'].compact.join(' ')
+      run_protocol_scenario program, cdp: false do
+        req_add_breakpoint 2
+        req_continue
+
+        stack = send_dap_request 'stackTrace', threadId: 1
+        frame = stack.dig(:body, :stackFrames, 0, :id)
+        assert_includes completion_labels(frame, text: 'dap_f', column: 6), 'dap_first'
+        assert_not_match(/InputCompletor/, @remote_info.debuggee_backlog.join)
+
+        req_terminate_debuggee
+      end
+    ensure
+      ENV['RUBYOPT'] = previous_rubyopt
+    end
+
     def attach_to_dap_server
       super(initialize_arguments: @dap_client_id ? {clientID: @dap_client_id} : {})
     end
