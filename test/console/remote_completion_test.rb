@@ -109,6 +109,10 @@ module DEBUGGER__
       level = CONFIG[:log_level]
       CONFIG[:log_level] = :DEBUG
       assert_output(nil, "DEBUGGER (DEBUG): send: \"pause\"\n") { @client.send 'pause' }
+      @server_sock.puts 'completion 123 1 foo_list'
+      assert_output(nil, "DEBUGGER (DEBUG): send: \"complete 123 1 4 foo_\"\nDEBUGGER (DEBUG): recv: \"completion 123 1 foo_list\\n\"\n") {
+        assert_equal ['foo_list'], @client.complete_ruby('', 'foo_')
+      }
       CONFIG[:log_level] = :WARN
       assert_output(nil, '') { @client.send 'pause' }
     ensure
