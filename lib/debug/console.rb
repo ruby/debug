@@ -21,13 +21,14 @@ module DEBUGGER__
         end
       end
 
-      def readline_setup prompt
+      def readline_setup prompt, local_variables = []
         load_history_if_not_loaded
         commands = DEBUGGER__.commands
 
         prev_completion_proc = Reline.completion_proc
         prev_output_modifier_proc = Reline.output_modifier_proc
         prev_prompt_proc = Reline.prompt_proc
+        prev_auto_indent_proc = Reline.auto_indent_proc
 
         # prompt state
         state = nil # :command, :ruby, nil (unknown)
@@ -82,12 +83,17 @@ module DEBUGGER__
           end
         end unless CONFIG[:no_hint]
 
+        Reline.auto_indent_proc = -> lines, line_index, byte_pointer, is_newline do
+          auto_indent lines, line_index, byte_pointer, is_newline, local_variables
+        end
+
         yield
 
       ensure
         Reline.completion_proc = prev_completion_proc
         Reline.output_modifier_proc = prev_output_modifier_proc
         Reline.prompt_proc = prev_prompt_proc
+        Reline.auto_indent_proc = prev_auto_indent_proc
       end
 
       private def get_command line
@@ -100,7 +106,7 @@ module DEBUGGER__
       end
 
       def readline prompt, local_variables: []
-        readline_setup prompt do
+        readline_setup prompt, local_variables do
           Reline.readmultiline(prompt, true){|buff| input_complete?(buff, local_variables) }
         end
       end
@@ -174,6 +180,20 @@ module DEBUGGER__
       else
         buff
       end
+    end
+
+    # The indent of a line of a Ruby input, from irb 1.17 or later (Reline's auto_indent_proc).
+    # Reline needs an Integer for the line a newline ends: keep its indent when there is none to give.
+    private def auto_indent lines, line_index, byte_pointer, is_newline, local_variables
+      line = lines[line_index].to_s
+      return if !is_newline && line.byteslice(0, byte_pointer)&.match?(/\A\s*\z/)
+      keep = line[/\A */].size
+      return keep if line_index == 0 || !(lex = ruby_lex) || !ruby_code(lines.join("\n"))
+      # As is, not blanked: the command reads as a method call and irb adds the first line's indent.
+      source = lines[0..line_index].map{|l| "#{l}\n"}.join
+      lex.process_indent_level(Prism.parse_lex(source, scopes: [local_variables]), lines, line_index, is_newline) || keep
+    rescue StandardError
+      keep || 0
     end
 
     # irb's lexer, from the irb that ships with Ruby 3.3 or a later irb gem.
