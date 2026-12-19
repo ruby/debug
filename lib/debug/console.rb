@@ -42,23 +42,9 @@ module DEBUGGER__
           end * args.size
         end
 
-        Reline.completion_proc = -> given do
-          buff = Reline.line_buffer
-          Reline.completion_append_character= ' '
-
-          if /\s/ =~ buff && ruby_code(buff)
-            # Ruby code: file names are noise there.
-            []
-          elsif /\s/ =~ buff # second parameters
-            given = File.expand_path(given + 'a').sub(/a\z/, '')
-            files = Dir.glob(given + '*')
-            if files.size == 1 && File.directory?(files.first)
-              Reline.completion_append_character= '/'
-            end
-            files
-          else
-            commands.keys.grep(/\A#{Regexp.escape(given)}/)
-          end
+        Reline.completion_proc = -> given, preposing = nil, _postposing = nil do
+          candidates, Reline.completion_append_character = completion_candidates(given, preposing.to_s, commands)
+          candidates
         end
 
         Reline.output_modifier_proc = -> buff, **kw do
@@ -126,21 +112,9 @@ module DEBUGGER__
           commands = DEBUGGER__.commands
 
           Readline.completion_proc = proc{|given|
-            buff = Readline.line_buffer
-            Readline.completion_append_character= ' '
-
-            if /\s/ =~ buff && ruby_code(buff)
-              []
-            elsif /\s/ =~ buff # second parameters
-              given = File.expand_path(given + 'a').sub(/a\z/, '')
-              files = Dir.glob(given + '*')
-              if files.size == 1 && File.directory?(files.first)
-                Readline.completion_append_character= '/'
-              end
-              files
-            else
-              commands.keys.grep(/\A#{given}/)
-            end
+            preposing = Readline.line_buffer.byteslice(0, Readline.point).delete_suffix(given)
+            candidates, Readline.completion_append_character = completion_candidates(given, preposing, commands)
+            candidates
           }
         end
 
@@ -202,6 +176,26 @@ module DEBUGGER__
     end
 
     # irb's lexer; an older irb than the gemspec wants can be loaded without rubygems.
+    # The candidates for the word given, and the character to put after the one taken.
+    private def completion_candidates given, preposing, commands
+      if /\A\s*\z/ =~ preposing # the first word: a command or Ruby
+        rubies = ruby_candidates('', given)
+        [commands.keys.grep(/\A#{Regexp.escape(given)}/) | rubies, rubies.empty? ? ' ' : nil]
+      elsif (code = ruby_code(preposing + given))
+        [ruby_candidates(code.delete_suffix(given), given), nil]
+      else # the parameters of a command
+        given = File.expand_path(given + 'a').sub(/a\z/, '')
+        files = Dir.glob(given + '*')
+        [files, files.size == 1 && File.directory?(files.first) ? '/' : ' ']
+      end
+    end
+
+    # The remote client asks the debuggee instead.
+    private def ruby_candidates preposing, target
+      return [] unless defined?(SESSION) && SESSION.respond_to?(:ruby_completion_candidates)
+      SESSION.ruby_completion_candidates(preposing, target)
+    end
+
     private def ruby_lex
       return @ruby_lex if defined?(@ruby_lex)
       @ruby_lex = begin
