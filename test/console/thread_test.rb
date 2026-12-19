@@ -28,6 +28,14 @@ module DEBUGGER__
         type "c"
       end
     end
+
+    def test_thread_with_a_non_number_is_unknown
+      debug_code(program) do
+        type "th abc1"
+        assert_line_text(/unknown thread command: abc1/)
+        type "kill!"
+      end
+    end
   end
 
   class ThreadsStopAtSameBreakpointTest < ConsoleTestCase
