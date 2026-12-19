@@ -75,7 +75,9 @@ module DEBUGGER__
             end
 
             rest = rest ? colorize_code(rest) : ''
-            cmd + rest + rprompt
+            # The hint goes on the command's line, not after the last line.
+            first, nl, others = (cmd + rest).partition("\n")
+            first + rprompt + nl + others
           when nil
             buff
           when :ruby
