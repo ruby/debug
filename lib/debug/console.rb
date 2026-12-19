@@ -182,7 +182,7 @@ module DEBUGGER__
       end
     end
 
-    # The indent of a line of a Ruby input, from irb 1.17 or later (Reline's auto_indent_proc).
+    # The indent of a line of a Ruby input, as irb computes it (Reline's auto_indent_proc).
     # Reline needs an Integer for the line a newline ends: keep its indent when there is none to give.
     private def auto_indent lines, line_index, byte_pointer, is_newline, local_variables
       line = lines[line_index].to_s
@@ -196,7 +196,7 @@ module DEBUGGER__
       keep || 0
     end
 
-    # irb's lexer, from the irb that ships with Ruby 3.3 or a later irb gem.
+    # irb's lexer; an older irb than the gemspec wants can be loaded without rubygems.
     private def ruby_lex
       return @ruby_lex if defined?(@ruby_lex)
       @ruby_lex = begin
