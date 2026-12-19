@@ -12,6 +12,14 @@ module DEBUGGER__
       str.gsub(/\\(.)/){ $1 == 'n' ? "\n" : $1 }
     end
 
+    # A completion candidate is one word of the message: escape spaces as well.
+    def self.encode_word str
+      str.gsub(/[\\\n ]/){|c| {"\n" => '\n', ' ' => '\s', '\\' => '\\\\'}[c] }
+    end
+
+    # A remote client's request for Ruby candidates, for the session thread at the prompt.
+    CompletionRequest = Struct.new(:id, :preposing, :target)
+
     def initialize
       @sock = @sock_for_fork = nil
       @accept_m = Mutex.new
@@ -228,6 +236,18 @@ module DEBUGGER__
           else
             raise "pid:#{Process.pid} but get #{line}"
           end
+        when /\Acomplete (\d+) (\d+) (\d+) ?(.*)/
+          raise "pid:#{Process.pid} but get #{line}" unless $1.to_i == Process.pid
+          id = $2.to_i
+          code = UI_ServerBase.decode_command($4)
+          target_size = [$3.to_i, code.size].min
+
+          if @session.in_subsession?
+            @q_msg << CompletionRequest.new(id, code[0, code.size - target_size], code[code.size - target_size, target_size])
+          else
+            # The client waits for the answer.
+            sock{|s| s.puts "completion #{Process.pid} #{id}"}
+          end
         when /\Aanswer (\d+) (.*)/
           raise "not in subsession, but received: #{line.inspect}" unless @session.in_subsession?
 
@@ -396,9 +416,12 @@ module DEBUGGER__
           # The queue of a closed connection can still be here; take the next one's.
           sleep 0.01 until (q = @q_msg) && !q.equal?(prev_q)
           prev_q = q
-          q.pop.tap{|msg|
-            DEBUGGER__.debug{ "readline: #{msg.inspect}" }
-          }
+          while (msg = q.pop).is_a?(CompletionRequest)
+            candidates = @session.ruby_completion_candidates(msg.preposing, msg.target)
+            s.puts "completion #{Process.pid} #{msg.id} #{candidates.map{|c| UI_ServerBase.encode_word(c)}.join(' ')}".rstrip
+          end
+          DEBUGGER__.debug{ "readline: #{msg.inspect}" }
+          msg
         end
         break unless KEEP_SUSPENDED.equal?(input)
         keep_suspended = true
