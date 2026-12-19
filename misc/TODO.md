@@ -153,6 +153,11 @@
   requiring `server_dap.rb` in `DAPOverwrittenClassMethod`. The same test
   passed in the subsequent full schema-enabled protocol run and in isolation.
   The crash happened during the handshake, before the first breakpoint reply.
+* The console tests take close to ruby/ruby's limit on a busy machine.
+  `tool/test-bundled-gems.rb` stops debug's `rake test` at 600 s. On a
+  16-core machine with ruby master (2026-12-19), one run took 263 to 357 s
+  with 6 runs at once, and 560 to 604 s with 12 at once. None of the 64 runs
+  failed a test or left a process behind. See which tests take the time.
 * Investigate if it recurs: `Fork_Kernel_fork_0#test_child_case` failed once
   on Ruby 2.7 in TCP mode
   (https://github.com/ruby/debug/actions/runs/49580528278/job/152670443723).
