@@ -68,8 +68,6 @@ module DEBUGGER__
   # The client side, on a socket pair with this test as the debuggee.
   class ClientCompletionTest < Test::Unit::TestCase
     def setup
-      # Client#send prints each message when $VERBOSE (rake runs the tests with -w); false keeps the warnings.
-      @verbose, $VERBOSE = $VERBOSE, false
       @client_sock, @server_sock = UNIXSocket.pair
       @client = Client.allocate
       @client.instance_variable_set(:@s, @client_sock)
@@ -81,7 +79,6 @@ module DEBUGGER__
     def teardown
       @client_sock.close
       @server_sock.close
-      $VERBOSE = @verbose
     end
 
     def test_the_request_and_the_lines_read_meanwhile
@@ -106,6 +103,16 @@ module DEBUGGER__
       assert_equal ['new'], @client.complete_ruby('', 'x')
       server.join
       assert_equal [], @client.instance_variable_get(:@pending_lines)
+    end
+
+    def test_the_messages_are_logged_at_the_debug_level
+      level = CONFIG[:log_level]
+      CONFIG[:log_level] = :DEBUG
+      assert_output(nil, "DEBUGGER (DEBUG): send: \"pause\"\n") { @client.send 'pause' }
+      CONFIG[:log_level] = :WARN
+      assert_output(nil, '') { @client.send 'pause' }
+    ensure
+      CONFIG[:log_level] = level
     end
 
     def test_no_answer

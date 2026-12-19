@@ -227,7 +227,8 @@ module DEBUGGER__
     end
 
     def send msg
-      p send: msg if $VERBOSE
+      # The messages to the debuggee, to debug the protocol: RUBY_DEBUG_LOG_LEVEL=DEBUG.
+      $stderr.puts "DEBUGGER (DEBUG): send: #{msg.inspect}" if CONFIG[:log_level] == :DEBUG
       @s.puts msg
     end
 
