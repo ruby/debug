@@ -191,7 +191,10 @@ module DEBUGGER__
       return if !is_newline && line.byteslice(0, byte_pointer)&.match?(/\A\s*\z/)
       keep = line[/\A */].size
       return keep if line_index == 0 || !(lex = ruby_lex) || !ruby_code(lines.join("\n"))
-      # As is, not blanked: the command reads as a method call and irb adds the first line's indent.
+      # A command's Ruby code is indented from where it starts: blank the command out.
+      if (m = /\A\s*(\S+)\s+/.match(lines[0])) && DEBUGGER__.commands.key?(m[1])
+        lines = [' ' * m[0].size + m.post_match, *lines.drop(1)]
+      end
       source = lines[0..line_index].map{|l| "#{l}\n"}.join
       lex.process_indent_level(Prism.parse_lex(source, scopes: [local_variables]), lines, line_index, is_newline) || keep
     rescue StandardError
