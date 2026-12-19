@@ -25,7 +25,7 @@ module DEBUGGER__
     no_lineno:           ['RUBY_DEBUG_NO_LINENO',      "UI: Do not show line numbers",               :bool, "false"],
     no_repeat:           ['RUBY_DEBUG_NO_REPEAT',      "UI: Do not repeat last line when empty line",:bool, "false"],
     irb_console:         ["RUBY_DEBUG_IRB_CONSOLE",    "UI: Use IRB as the console",                 :bool, "false"],
-    rbs_completion:      ["RUBY_DEBUG_RBS_COMPLETION", "UI: Complete Ruby code with RBS signatures (repl_type_completor; takes time and memory to load)", :bool, "false"],
+    rbs_completion:      ["RUBY_DEBUG_RBS_COMPLETION", "UI: Complete Ruby code with RBS signatures too (repl_type_completor; loaded at the first completion)", :bool, "true"],
 
     # control setting
     skip_path:           ['RUBY_DEBUG_SKIP_PATH',      "CONTROL: Skip showing/entering frames for given paths", :path],

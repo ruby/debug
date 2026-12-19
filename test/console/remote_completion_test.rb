@@ -110,7 +110,7 @@ module DEBUGGER__
       Client.const_set(:COMPLETION_TIMEOUT, 0.2)
       assert_equal [], @client.complete_ruby('', 'foo')
     ensure
-      Client.const_set(:COMPLETION_TIMEOUT, 3)
+      Client.const_set(:COMPLETION_TIMEOUT, 10)
       $VERBOSE = verbose
     end
   end
