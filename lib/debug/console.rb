@@ -45,7 +45,10 @@ module DEBUGGER__
           buff = Reline.line_buffer
           Reline.completion_append_character= ' '
 
-          if /\s/ =~ buff # second parameters
+          if /\s/ =~ buff && ruby_code(buff)
+            # Ruby code: file names are noise there.
+            []
+          elsif /\s/ =~ buff # second parameters
             given = File.expand_path(given + 'a').sub(/a\z/, '')
             files = Dir.glob(given + '*')
             if files.size == 1 && File.directory?(files.first)
@@ -118,7 +121,9 @@ module DEBUGGER__
             buff = Readline.line_buffer
             Readline.completion_append_character= ' '
 
-            if /\s/ =~ buff # second parameters
+            if /\s/ =~ buff && ruby_code(buff)
+              []
+            elsif /\s/ =~ buff # second parameters
               given = File.expand_path(given + 'a').sub(/a\z/, '')
               files = Dir.glob(given + '*')
               if files.size == 1 && File.directory?(files.first)
