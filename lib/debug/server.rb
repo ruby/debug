@@ -7,6 +7,11 @@ require_relative 'version'
 
 module DEBUGGER__
   class UI_ServerBase < UI_Base
+    # The inverse of Client.encode_command: a command message is one line.
+    def self.decode_command str
+      str.gsub(/\\(.)/){ $1 == 'n' ? "\n" : $1 }
+    end
+
     def initialize
       @sock = @sock_for_fork = nil
       @accept_m = Mutex.new
@@ -219,7 +224,7 @@ module DEBUGGER__
 
           if $1.to_i == Process.pid
             @width = $2.to_i
-            @q_msg << $3
+            @q_msg << UI_ServerBase.decode_command($3)
           else
             raise "pid:#{Process.pid} but get #{line}"
           end
@@ -384,7 +389,7 @@ module DEBUGGER__
 
           if @repl
             raise "not in subsession, but received: #{line.inspect}" unless @session.in_subsession?
-            line = "input #{Process.pid}"
+            line = "input #{Process.pid} #{@session.input_local_variables.join(' ')}".rstrip
             DEBUGGER__.debug{ "send: #{line}" }
             s.puts line
           end

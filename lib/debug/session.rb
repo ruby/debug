@@ -91,7 +91,7 @@ end if defined?(RubyVM::InstructionSequence)
 
 module DEBUGGER__
   PresetCommands = Struct.new(:commands, :source, :auto_continue)
-  SessionCommand = Struct.new(:block, :repeat, :unsafe, :cancel_auto_continue, :postmortem)
+  SessionCommand = Struct.new(:block, :repeat, :unsafe, :cancel_auto_continue, :postmortem, :ruby_arg)
 
   class PostmortemError < RuntimeError; end
   # a command that cannot be done as written; the message is shown as is
@@ -826,9 +826,9 @@ module DEBUGGER__
     end
 
     private def register_command *names,
-                                 repeat: false, unsafe: true, cancel_auto_continue: false, postmortem: true,
+                                 repeat: false, unsafe: true, cancel_auto_continue: false, postmortem: true, ruby_arg: false,
                                  &b
-      cmd = SessionCommand.new(b, repeat, unsafe, cancel_auto_continue, postmortem)
+      cmd = SessionCommand.new(b, repeat, unsafe, cancel_auto_continue, postmortem, ruby_arg)
 
       names.each{|name|
         @commands[name] = cmd
@@ -1228,7 +1228,7 @@ module DEBUGGER__
       # * `o[utline] <expr>` or `ls <expr>`
       #   * Show you available methods and instance variables of the given object.
       #   * If the object is a class/module, it also lists its constants.
-      register_command 'outline', 'o', 'ls', unsafe: false do |arg|
+      register_command 'outline', 'o', 'ls', unsafe: false, ruby_arg: true do |arg|
         request_tc_with_restarted_threads [:show, :outline, arg]
       end
 
@@ -1236,7 +1236,7 @@ module DEBUGGER__
       #   * Show display setting.
       # * `display <expr>`
       #   * Show the result of `<expr>` at every suspended timing.
-      register_command 'display', postmortem: false do |arg|
+      register_command 'display', postmortem: false, ruby_arg: true do |arg|
         if arg && !arg.empty?
           @displays << arg
           request_eval :try_display, @displays
@@ -1293,19 +1293,19 @@ module DEBUGGER__
 
       # * `p <expr>`
       #   * Evaluate like `p <expr>` on the current frame.
-      register_command 'p' do |arg|
+      register_command 'p', ruby_arg: true do |arg|
         request_eval :p, arg.to_s
       end
 
       # * `pp <expr>`
       #   * Evaluate like `pp <expr>` on the current frame.
-      register_command 'pp' do |arg|
+      register_command 'pp', ruby_arg: true do |arg|
         request_eval :pp, arg.to_s
       end
 
       # * `eval <expr>`
       #   * Evaluate `<expr>` on the current frame.
-      register_command 'eval', 'call' do |arg|
+      register_command 'eval', 'call', ruby_arg: true do |arg|
         if arg == nil || arg.empty?
           show_help 'eval'
           :retry
@@ -1520,7 +1520,16 @@ module DEBUGGER__
       end
     end
 
+    # The local variables of the current frame, which the console needs to parse a Ruby input.
+    def input_local_variables
+      @tc&.current_frame&.local_variable_names || []
+    rescue StandardError
+      []
+    end
+
     def process_command line
+      # irb's console gives the line with its newline.
+      line = line.chomp
       if line.empty?
         if @repl_prev_line && !CONFIG[:no_repeat]
           line = @repl_prev_line
@@ -1531,7 +1540,7 @@ module DEBUGGER__
         @repl_prev_line = line
       end
 
-      /([^\s]+)(?:\s+(.+))?/ =~ line
+      /([^\s]+)(?:\s+(.+))?/m =~ line
       cmd_name, cmd_arg = $1, $2
 
       if cmd = @commands[cmd_name]

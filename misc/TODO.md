@@ -51,7 +51,9 @@
 
 ## UI
 
-* Multi-line support
+* Multi-line support for the Ruby expressions in the other commands
+  (`b ... if:`, `trace object`, `info ivars`); a Ruby input and `p`, `pp`,
+  `eval`, `display` and `outline` go on to the next lines already
 * Completion for Ruby's code
 * Interactive breakpoint setting
 * Interactive record & play debugging

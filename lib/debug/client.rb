@@ -148,12 +148,17 @@ module DEBUGGER__
       @console.deactivate if @console
     end
 
-    def readline
+    def readline local_variables
       if @multi_process
-        @console.readline "(rdbg:remote\##{@pid}) "
+        @console.readline "(rdbg:remote\##{@pid}) ", local_variables: local_variables
       else
-        @console.readline "(rdbg:remote) "
+        @console.readline "(rdbg:remote) ", local_variables: local_variables
       end
+    end
+
+    # A command message is one line: escape newlines, and backslashes to undo it.
+    def self.encode_command str
+      str.gsub(/[\\\n]/){|c| c == "\n" ? '\n' : '\\\\' }
     end
 
     def connect_unix name = nil
@@ -215,15 +220,16 @@ module DEBUGGER__
         when /^out (.*)/
           puts "#{$1}"
 
-        when /^input (.+)/
+        when /^input (\d+)(?: (.*))?/
           pid = $1
+          local_variables = ($2 || '').split(' ').map(&:to_sym)
           @multi_process = true if @pid && @pid != pid
           @pid = pid
           prev_trap = trap(:SIGINT, 'DEFAULT')
 
           begin
             if pre_commands.empty?
-              line = readline
+              line = readline local_variables
             else
               line = pre_commands.shift
               puts "(rdbg:remote:command) #{line}"
@@ -235,7 +241,7 @@ module DEBUGGER__
           end
 
           line = (line || 'quit').strip
-          send "command #{pid} #{@width} #{line}"
+          send "command #{pid} #{@width} #{Client.encode_command(line)}"
 
         when /^ask (\d+) (.*)/
           pid = $1

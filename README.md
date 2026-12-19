@@ -657,12 +657,14 @@ There are additional features:
   * If `<expr>` is recognized as a debug command, of course, it is not evaluated as a Ruby expression but is executed as debug command.
     For example, you can not evaluate such single-letter local variables `i`, `b`, `n`, `c` because they are single-letter debug commands. Use `p i` instead.
   * For consistency, the author (Koichi Sasada) recommends using the `p`, `pp`, or `eval` command to evaluate the Ruby expression every time.
+* A Ruby expression goes on to the next lines until it is complete, as on irb: `<expr>` without debug command, and the `<expr>` of `p`, `pp`, `eval`, `display` and `outline`.
+  * This needs irb's `IRB::RubyLex#check_code_state` (irb in Ruby 3.3 or later, or a newer irb gem). Without it, each line is one input.
 * `Enter` without any input repeats the last command (useful when repeating `step`s) for some commands.
 * `Ctrl-D` is equal to `quit` command.
 * [debug command compare sheet - Google Sheets](https://docs.google.com/spreadsheets/d/1TlmmUDsvwK4sSIyoMv-io52BUUz__R5wpu-ComXlsw0/edit?usp=sharing)
 
 You can use the following debug commands.
-Each command should be written in 1 line.
+Each command should be written in 1 line, except for a Ruby expression as above.
 The `[…]` notation means this part can be eliminated. For example, `s[tep]` means `s` or `step` is a valid command. `ste` is not valid.
 The `<…>` notation means the argument.
 
