@@ -213,7 +213,7 @@ module DEBUGGER__
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + COMPLETION_TIMEOUT
 
       while (rest = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) > 0 && @s.wait_readable(rest)
-        break unless line = @s.gets
+        break unless line = receive
         case line.chomp
         when /\Acompletion \d+ #{id}(?: (.*))?\z/
           return ($1 || '').split(' ').map{|w| Client.decode_word(w)}
@@ -227,9 +227,19 @@ module DEBUGGER__
     end
 
     def send msg
-      # The messages to the debuggee, to debug the protocol: RUBY_DEBUG_LOG_LEVEL=DEBUG.
-      $stderr.puts "DEBUGGER (DEBUG): send: #{msg.inspect}" if CONFIG[:log_level] == :DEBUG
+      log_message :send, msg
       @s.puts msg
+    end
+
+    private def receive
+      line = @s.gets
+      log_message :recv, line if line
+      line
+    end
+
+    # The messages to and from the debuggee, to debug the protocol: RUBY_DEBUG_LOG_LEVEL=DEBUG.
+    private def log_message kind, msg
+      $stderr.puts "DEBUGGER (DEBUG): #{kind}: #{msg.inspect}" if CONFIG[:log_level] == :DEBUG
     end
 
     def connect
@@ -247,8 +257,7 @@ module DEBUGGER__
         @width = 80
       end
 
-      while line = (@pending_lines.shift || @s.gets)
-        p recv: line if $VERBOSE
+      while line = (@pending_lines.shift || receive)
         case line
 
         when /^out (.*)/
