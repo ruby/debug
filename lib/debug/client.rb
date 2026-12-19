@@ -202,7 +202,8 @@ module DEBUGGER__
       str.gsub(/\\(.)/){ {'n' => "\n", 's' => ' '}[$1] || $1 }
     end
 
-    COMPLETION_TIMEOUT = 3 # seconds; a later answer is dropped
+    # Seconds; a later answer is dropped. The first completion loads RBS signatures, about half a second.
+    COMPLETION_TIMEOUT = 10
 
     # Asks the debuggee for the candidates to complete a Ruby expression with.
     def complete_ruby preposing, target

@@ -590,7 +590,7 @@ config set no_color true
   * `RUBY_DEBUG_NO_LINENO` (`no_lineno`): Do not show line numbers (default: false)
   * `RUBY_DEBUG_NO_REPEAT` (`no_repeat`): Do not repeat last line when empty line (default: false)
   * `RUBY_DEBUG_IRB_CONSOLE` (`irb_console`): Use IRB as the console (default: false)
-  * `RUBY_DEBUG_RBS_COMPLETION` (`rbs_completion`): Complete Ruby code with RBS signatures (repl_type_completor; takes time and memory to load) (default: false)
+  * `RUBY_DEBUG_RBS_COMPLETION` (`rbs_completion`): Complete Ruby code with RBS signatures too (repl_type_completor; loaded at the first completion) (default: true)
 
 * CONTROL
   * `RUBY_DEBUG_SKIP_PATH` (`skip_path`): Skip showing/entering frames for given paths
