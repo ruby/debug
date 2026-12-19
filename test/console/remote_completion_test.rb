@@ -68,6 +68,8 @@ module DEBUGGER__
   # The client side, on a socket pair with this test as the debuggee.
   class ClientCompletionTest < Test::Unit::TestCase
     def setup
+      # Client#send prints each message when $VERBOSE (rake runs the tests with -w); false keeps the warnings.
+      @verbose, $VERBOSE = $VERBOSE, false
       @client_sock, @server_sock = UNIXSocket.pair
       @client = Client.allocate
       @client.instance_variable_set(:@s, @client_sock)
@@ -79,6 +81,7 @@ module DEBUGGER__
     def teardown
       @client_sock.close
       @server_sock.close
+      $VERBOSE = @verbose
     end
 
     def test_the_request_and_the_lines_read_meanwhile

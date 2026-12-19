@@ -19,7 +19,7 @@ module DEBUGGER__
     def frame_binding
       foo_list = [1, 2]
       foo_str = 'abc'
-      binding
+      binding if foo_list && foo_str # read, for no unused-variable warning
     end
 
     def candidates target, preposing = ''
