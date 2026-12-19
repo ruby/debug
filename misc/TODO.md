@@ -119,6 +119,11 @@
   "uri"`) leaves the DAP methods installed on the server (`extend(UI_DAP)`
   in `server.rb` is permanent), so the next `rdbg -A` gets DAP framing.
   v1.11.2 is the same.
+* `rdbg -O --nonstop` on a UNIX socket, a program that forks before a
+  client connects: the child opens its own server on the same socket
+  path, the client connects to the child, and the parent waits at its
+  `binding.b` for a connection for ever (3 of 3 runs, also v1.11.1).
+  Forking after the client connects works (5 of 5 runs).
 * A forked child's exit sends `terminated` on the DAP connection it shares
   with the parent, while the parent runs on. v1.11.2 is the same.
 * Malformed `stackTrace` arguments (`startFrame: "a"`) drop the
