@@ -1527,6 +1527,14 @@ module DEBUGGER__
       []
     end
 
+    # Candidates to complete a Ruby expression at the current frame with. This runs on the session thread,
+    # like the console itself: the completors read variables and constants, they do not run the input.
+    def ruby_completion_candidates preposing, target
+      return [] unless frame = @tc&.current_frame
+      require_relative 'ruby_completion'
+      RubyCompletion.candidates(preposing, target, frame.eval_binding)
+    end
+
     def process_command line
       # irb's console gives the line with its newline.
       line = line.chomp
