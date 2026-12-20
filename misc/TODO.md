@@ -58,6 +58,11 @@
 * Interactive breakpoint setting
 * Interactive record & play debugging
 * irb integration
+    * The irb console prepends `IrbPatch` to `IRB::Context` (since 9d1b479),
+      so an IRB the program starts later gets it too; its `evaluate` now
+      skips the thread control off the session thread. Extending only the
+      console's own context (`irb.context.extend(IrbPatch)`) would leave the
+      program's IRBs alone, if irb never makes that context again.
 * With stdin and stdout not a tty (a pipe and a file), the console still
   writes Reline's prompt escape codes (`ESC[?25l`, `ESC[1G`, colored
   input echo). `--batch` avoids them, as it reads no input.
