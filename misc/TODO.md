@@ -87,6 +87,14 @@
   input echo). `--batch` avoids them, as it reads no input.
 * `RUBY_DEBUG_NO_COLOR` (and a non-tty console dropping colors) is global, so
   it also affects a remote client's output in the same process.
+* An expression is evaluated in the encoding it was typed in (UTF-8 from a
+  UTF-8 terminal, and always from a remote client), not in the frame's source
+  encoding, so a local variable of a Shift_JIS source cannot be read:
+  `p 変数` gives NameError, `p eval("変数".encode("Shift_JIS"))` gives its
+  value. A completion candidate of such a name, sent back, fails the same
+  way. Transcoding the expression to the frame's `__ENCODING__` (when it can)
+  would fix it. The local console also writes such names as Shift_JIS bytes
+  to a UTF-8 terminal (`info locals`). v1.13.1 is the same.
 * A history line that ends with `\` (`p ?\\`, `b C:\dir\`) is joined
   with the next line when the history is read: since 1.13.0 a multi-line
   entry is saved as lines ending with `\`, as irb does. Also with a history
