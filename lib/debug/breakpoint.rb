@@ -209,7 +209,7 @@ module DEBUGGER__
   end
 
   class LineBreakpoint < Breakpoint
-    attr_reader :path, :line, :iseq, :cond, :oneshot, :hook_call, :command, :location_key, :log_message
+    attr_reader :path, :line, :iseq, :cond, :oneshot, :hook_call, :command, :location_key, :log_message, :thread
 
     class Hook
       attr_reader :iseq, :event
@@ -259,7 +259,7 @@ module DEBUGGER__
       end
 
       def suspend_on?(tp)
-        return @breakpoints.any? { |bp| !bp.deleted? } if @breakpoints.none? { |bp| bp.cond || bp.hit_condition || bp.log_message }
+        return @breakpoints.any? { |bp| !bp.deleted? } if @breakpoints.none? { |bp| bp.cond || bp.hit_condition || bp.log_message || bp.thread }
 
         hits = matching_breakpoints(tp)
         # Reuse the conditions checked by the step's TracePoint; the hook logs the logpoints among them.
@@ -282,7 +282,7 @@ module DEBUGGER__
       # Allocates nothing when no condition holds, the usual case on a hot line.
       private def matching_breakpoints(tp)
         hits = nil
-        @breakpoints.each { |bp| (hits ||= []) << bp if !bp.deleted? && bp.condition_met?(tp) }
+        @breakpoints.each { |bp| (hits ||= []) << bp if !bp.deleted? && bp.in_thread? && bp.condition_met?(tp) }
         hits || NO_HITS
       end
     end
@@ -291,14 +291,15 @@ module DEBUGGER__
       nbp = LineBreakpoint.new bp.path, bp.line,
                                cond: bp.cond, oneshot: bp.oneshot, hook_call: bp.hook_call,
                                command: bp.command, skip_activate: true, owner: bp.owner,
-                               hit_condition: bp.hit_condition, log_message: bp.log_message
+                               hit_condition: bp.hit_condition, log_message: bp.log_message, thread: bp.thread
       nbp.try_activate root_iseq
       nbp
     end
 
-    def initialize path, line, cond: nil, oneshot: false, hook_call: true, command: nil, skip_activate: false, skip_src: false, owner: nil, hit_condition: nil, log_message: nil
+    def initialize path, line, cond: nil, oneshot: false, hook_call: true, command: nil, skip_activate: false, skip_src: false, owner: nil, hit_condition: nil, log_message: nil, thread: nil
       @line = line
       @log_message = log_message
+      @thread = thread
       @oneshot = oneshot
       @hook_call = hook_call
       @skip_src = skip_src
@@ -326,6 +327,11 @@ module DEBUGGER__
 
     def condition_met?(tp)
       (!@cond || safe_eval(tp.binding, @cond)) && hit_counted?
+    end
+
+    # A breakpoint of binding.b stops only the thread that called it: all of them are at the same place.
+    def in_thread?
+      !@thread || @thread.equal?(Thread.current)
     end
 
     private def update_key

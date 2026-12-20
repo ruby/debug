@@ -3273,7 +3273,7 @@ module Kernel
         ::DEBUGGER__::SESSION.add_preset_commands cmds[0], commands, kick: false, continue: false
       end
     else
-      loc = caller_locations(up_level, 1).first; ::DEBUGGER__::ThreadClient.current.add_line_breakpoint loc.path, loc.lineno + 1, oneshot: true, command: cmds
+      loc = caller_locations(up_level, 1).first; ::DEBUGGER__::ThreadClient.current.add_line_breakpoint loc.path, loc.lineno + 1, oneshot: true, command: cmds, thread: Thread.current
     end
     self
   end

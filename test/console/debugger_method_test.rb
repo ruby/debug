@@ -153,6 +153,33 @@ module DEBUGGER__
     end
   end
 
+  # Every binding.b puts its breakpoint at the same place: one of a thread must not take another's.
+  class DebuggerMethodInThreadsAtOnceTest < ConsoleTestCase
+    def program
+      <<~RUBY
+        1| def work
+        2|   binding.b
+        3|   :ok
+        4| end
+        5| ths = 2.times.map { Thread.new { work } }
+        6| ths.each(&:join)
+        7| binding.b
+      RUBY
+    end
+
+    def test_each_thread_stops
+      debug_code(program) do
+        type 'continue'
+        assert_line_text(/Object#work at/)
+        type 'continue'
+        assert_line_text(/Object#work at/)
+        type 'continue'
+        assert_line_text(/<main> at/)
+        type 'continue'
+      end
+    end
+  end
+
   class StepInTest <  ConsoleTestCase
     def program
       <<~RUBY
