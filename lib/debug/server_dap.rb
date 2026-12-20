@@ -870,6 +870,8 @@ module DEBUGGER__
           body[:line] = line - 1 + dap_line_base
         end
         send_event 'output', **body
+        # A logpoint in a busy loop sends again at once: let the reader take the lock to answer a request.
+        Thread.pass
       when :line_breakpoint_changed
         previous, bp = args
         if id = @dap_line_breakpoint_ids&.delete(previous)
