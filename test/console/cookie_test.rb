@@ -85,4 +85,21 @@ module DEBUGGER__
       assert_match(/^input \d+/, line)
     end
   end
+
+  # The greeting carries the cookie as a word, compared byte for byte.
+  class CookieValueTest < Test::Unit::TestCase
+    def test_a_word_is_a_cookie
+      ['Secret_123', '123e4567-e89b-12d3-a456-426614174000', 'YWJj+/8=', '!~'].each do |cookie|
+        assert_equal cookie, Config.parse_config_value(:cookie, cookie)
+        assert_equal cookie, Config.parse_argv(["--cookie=#{cookie}", 'a.rb'])[0][:cookie]
+      end
+    end
+
+    def test_other_cookies_are_errors
+      ['', 'a b', "a\tb", "a\nb", 'クッキー', "caf\xE9".b, '-'].each do |cookie|
+        assert_raise_message(/Invalid cookie/, cookie.inspect) { Config.parse_config_value(:cookie, cookie) }
+        assert_raise(OptionParser::InvalidArgument, cookie.inspect) { Config.parse_argv(["--cookie=#{cookie}", 'a.rb']) }
+      end
+    end
+  end
 end
