@@ -48,6 +48,13 @@
   `ThreadError ... rescued during inspection`: `pp` loads `io/console`
   on first use, and a file cannot be loaded in a trap handler. v1.11.2 is
   the same.
+* An asynchronous exception that comes during an evaluation at a stop
+  (`Timeout.timeout` ending while stopped in its block) ends the evaluation
+  as its error and is lost: the block returns normally (v1.11.2 raised it in
+  the program). It also seems to end the stop without `c`; to check.
+  Raising it again when the session leaves would raise it at an unrelated
+  place and time, so it is left as is: the timeout comes only because the
+  debugger held the thread.
 
 ## UI
 
