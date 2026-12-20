@@ -161,6 +161,18 @@ module DEBUGGER__
       end
     end
 
+    # The console protocol's lines are UTF-8; on this side, the client's own encoding.
+    LOCAL_ENCODING = [Encoding::US_ASCII, Encoding::BINARY].include?(Encoding.default_external) ? Encoding::UTF_8 : Encoding.default_external
+
+    def self.to_wire str
+      str.encoding == Encoding::UTF_8 ? str.scrub : str.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+    end
+
+    def self.from_wire line
+      line = line.force_encoding(Encoding::UTF_8).scrub
+      LOCAL_ENCODING == Encoding::UTF_8 ? line : line.encode(LOCAL_ENCODING, invalid: :replace, undef: :replace)
+    end
+
     # A command message is one line: escape newlines, and backslashes to undo it.
     def self.encode_command str
       str.gsub(/[\\\n]/){|c| c == "\n" ? '\n' : '\\\\' }
@@ -228,11 +240,11 @@ module DEBUGGER__
 
     def send msg
       log_message :send, msg
-      @s.puts msg
+      @s.puts Client.to_wire(msg)
     end
 
     private def receive
-      line = @s.gets
+      line = @s.gets&.then{|l| Client.from_wire(l)}
       log_message :recv, line if line
       line
     end
