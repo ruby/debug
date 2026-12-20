@@ -58,6 +58,26 @@ module DEBUGGER__
       read_until(/\Aout => .*6/)
     end
 
+    # The lines are UTF-8: a candidate, the word to complete and an evaluated string.
+    def test_non_ascii_candidates_and_strings
+      connect "foo_変数 = 6\nfoo_long = 7\nfoo_long += 1\n"
+      pid = read_until(/\Ainput (\d+)/)[1]
+      @sock.puts "command #{pid} 80 n"
+      pid = read_until(/\Ainput (\d+)/)[1]
+      @sock.puts "command #{pid} 80 n"
+      pid = read_until(/\Ainput (\d+)/)[1]
+
+      @sock.puts "complete #{pid} 7 4 foo_"
+      words = read_until(/\Acompletion #{pid} 7(?: (.*))?\z/)[1].to_s.b.force_encoding(Encoding::UTF_8).split(' ')
+      assert_include words, 'foo_変数'
+      @sock.puts "complete #{pid} 8 5 foo_変"
+      words = read_until(/\Acompletion #{pid} 8(?: (.*))?\z/)[1].to_s.b.force_encoding(Encoding::UTF_8).split(' ')
+      assert_equal ['foo_変数'], words
+
+      @sock.puts "command #{pid} 80 p \"変\".encoding"
+      read_until(/\Aout => .*#<Encoding:UTF-8>/)
+    end
+
     def test_an_empty_answer_while_the_program_runs
       connect "loop{ sleep 0.1 }\n", nonstop: true
       @sock.puts "complete #{@debuggee_pid} 7 3 foo"
@@ -117,6 +137,13 @@ module DEBUGGER__
       assert_output(nil, '') { @client.send 'pause' }
     ensure
       CONFIG[:log_level] = level
+    end
+
+    def test_candidates_are_read_as_utf8
+      @server_sock.puts 'completion 123 1 foo_変数'
+      words = @client.complete_ruby('', 'foo_')
+      assert_equal 1, words.size
+      assert_equal 'foo_変数', words.first.encode(Encoding::UTF_8)
     end
 
     def test_no_answer

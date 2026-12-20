@@ -17,6 +17,19 @@ module DEBUGGER__
       str.gsub(/[\\\n ]/){|c| {"\n" => '\n', ' ' => '\s', '\\' => '\\\\'}[c] }
     end
 
+    # The console protocol's lines are UTF-8. A binary string is taken as UTF-8 bytes, as the program's output often is.
+    def self.to_wire str
+      case str.encoding
+      when Encoding::UTF_8 then str.scrub
+      when Encoding::BINARY then str.dup.force_encoding(Encoding::UTF_8).scrub
+      else str.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+      end
+    end
+
+    def self.from_wire line
+      line.force_encoding(Encoding::UTF_8).scrub
+    end
+
     # A remote client's request for Ruby candidates, for the session thread at the prompt.
     CompletionRequest = Struct.new(:id, :preposing, :target)
 
@@ -216,7 +229,7 @@ module DEBUGGER__
             DEBUGGER__.debug{ "UI_Server can not read" }
             break :can_not_read
           end
-          @sock.gets&.chomp.tap{|line|
+          @sock.gets&.then{|received| UI_ServerBase.from_wire(received).chomp}.tap{|line|
             DEBUGGER__.debug{ "UI_Server received: #{line}" }
           }
         end
@@ -359,7 +372,7 @@ module DEBUGGER__
 
     def ask prompt
       sock do |s|
-        s.puts "ask #{Process.pid} #{prompt}"
+        s.puts UI_ServerBase.to_wire("ask #{Process.pid} #{prompt}")
         @q_ans.pop
       end
     end
@@ -376,7 +389,7 @@ module DEBUGGER__
 
       sock skip: true do |s|
         enum.each do |line|
-          msg = "out #{line.chomp}"
+          msg = UI_ServerBase.to_wire("out #{line.chomp}")
           if s
             s.puts msg
           else
@@ -411,14 +424,14 @@ module DEBUGGER__
             raise "not in subsession, but received: #{line.inspect}" unless @session.in_subsession?
             line = "input #{Process.pid} #{@session.input_local_variables.join(' ')}".rstrip
             DEBUGGER__.debug{ "send: #{line}" }
-            s.puts line
+            s.puts UI_ServerBase.to_wire(line)
           end
           # The queue of a closed connection can still be here; take the next one's.
           sleep 0.01 until (q = @q_msg) && !q.equal?(prev_q)
           prev_q = q
           while (msg = q.pop).is_a?(CompletionRequest)
             candidates = @session.ruby_completion_candidates(msg.preposing, msg.target)
-            s.puts "completion #{Process.pid} #{msg.id} #{candidates.map{|c| UI_ServerBase.encode_word(c)}.join(' ')}".rstrip
+            s.puts UI_ServerBase.to_wire("completion #{Process.pid} #{msg.id} #{candidates.map{|c| UI_ServerBase.encode_word(c)}.join(' ')}".rstrip)
           end
           DEBUGGER__.debug{ "readline: #{msg.inspect}" }
           msg
