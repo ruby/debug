@@ -24,7 +24,7 @@ module DEBUGGER__
     def skip_path?(path)
       !path ||
       DEBUGGER__.skip? ||
-      ThreadClient.current.management? ||
+      ThreadClient.current.skip_events? ||
       skip_internal_path?(path) ||
       skip_config_skip_path?(path)
     end
@@ -110,6 +110,7 @@ module DEBUGGER__
 
     def initialize id, q_evt, q_cmd, thr = Thread.current
       @is_management = false
+      @in_debugger_internal = false
       @id = id
       @thread = thr
       @target_frames = nil
@@ -142,6 +143,21 @@ module DEBUGGER__
 
     def mark_as_management
       @is_management = true
+    end
+
+    # No stop and no wait for the session in this thread: a debugger thread, or the debugger's own work on it.
+    def skip_events?
+      @is_management || @in_debugger_internal
+    end
+
+    # The debugger's own work on this thread (the completion), not an expression the user evaluates.
+    # At a usual stop the thread is in a TracePoint's hook, where no TracePoint runs; a stop by a signal
+    # is in a trap handler, where they run.
+    def debugger_internal
+      in_internal, @in_debugger_internal = @in_debugger_internal, true
+      yield
+    ensure
+      @in_debugger_internal = in_internal
     end
 
     def set_mode mode
@@ -234,7 +250,7 @@ module DEBUGGER__
     ## events
 
     def wait_reply event_arg
-      return if management?
+      return if skip_events?
 
       # A command may wait here; it goes on after it.
       executing = @executing
@@ -316,7 +332,7 @@ module DEBUGGER__
     end
 
     def suspend event, tp = nil, bp: nil, breakpoints: nil, sig: nil, postmortem_frames: nil, replay_frames: nil, postmortem_exc: nil
-      return if management?
+      return if skip_events?
       # A stop in a command; the command goes on after it.
       executing = @executing
       debug_suspend(event)
@@ -1293,6 +1309,10 @@ module DEBUGGER__
             puts "Recorder for #{Thread.current}: off"
           end
           event! :result, nil
+
+        when :complete
+          preposing, target, answer = args
+          answer << debugger_internal { RubyCompletion.candidates(preposing, target, current_frame.eval_binding) }
 
         when :quit
           sleep # wait for SystemExit

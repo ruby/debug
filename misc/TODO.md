@@ -100,6 +100,15 @@
   entry is saved as lines ending with `\`, as irb does. Also with a history
   file v1.11.2 wrote; the file itself is not changed. Found by reading in a
   review of v1.11.2..v1.13.1.
+* A breakpoint pending on a file or a method that a completion loads (by an
+  autoload of the constant being completed) stays pending: the stopped
+  thread completes as the debugger's own evaluation, where nothing waits
+  for the session (no load event), and at a usual stop no TracePoint runs
+  (no method added) for a method breakpoint of the console; a DAP function
+  breakpoint still resolves. The line breakpoint case was the same before;
+  the console's method breakpoint resolved there, as the session thread
+  completed. `b Lazy#foo` loads Lazy itself, so it is mostly a method of
+  another class in that file.
 
 ## Debug command
 
@@ -231,7 +240,11 @@
   * At a stop in the handler, an expression that takes a Mutex fails with
     `can't be called from trap context` (reproduced in the local console
     with SIGINT). It needs the VM to let the debugger run out of the trap
-    context; a deferred stop is out of it already.
+    context; a deferred stop is out of it already. A completion there, which
+    runs on the stopped thread too, gives no candidates for a constant not
+    autoloaded yet (before #1253 the session thread completed for DAP, and
+    gave them); it answers at once, and the program autoloads the constant
+    later as usual.
   * A pause while the program's own code writes to `$stdout` in the local
     console keeps its write lock, which the console's prompt needs. Not
     reproduced; the debugger cannot mark the program's code.

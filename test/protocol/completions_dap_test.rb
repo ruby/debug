@@ -212,6 +212,59 @@ module DEBUGGER__
       end
     end
 
+    # At a pause the TracePoints run in the stopped thread: a NameError the completor raises and rescues
+    # must not stop at the exception breakpoint.
+    def test_completion_at_a_pause_does_not_stop_at_breakpoints
+      program = <<~RUBY
+        1| pause_obj = 'x'
+        2| puts 'paused loop'
+        3| loop { sleep 0.01 }
+      RUBY
+
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'setExceptionBreakpoints', filters: ['any']
+        send_dap_request 'continue', threadId: 1
+        Timeout.timeout(TIMEOUT_SEC) do
+          Thread.pass until @remote_info.debuggee_backlog.any? { |line| line.include?('paused loop') }
+        end
+        send_dap_request 'pause', threadId: 1
+        stopped = find_response :event, 'stopped', 'V<D'
+        stack = send_dap_request 'stackTrace', threadId: stopped.dig(:body, :threadId)
+        frame = stack.dig(:body, :stackFrames).find { |f| f[:name] == '<main>' }&.fetch(:id)
+
+        assert_equal [], completion_labels(frame, text: 'NoSuchConstant.fo', column: 18)
+        assert_includes completion_labels(frame, text: 'pause_obj.up', column: 13), 'pause_obj.upcase'
+        assert_includes completion_labels(frame, text: 'pause_o', column: 8), 'pause_obj'
+        reasons = @backlog.grep(/\AV<D .*"event":"stopped"/).map { |line| line[/"reason":"([^"]*)"/, 1] }
+        assert_equal ['pause', 'pause'], reasons, 'the stop at the attach and the pause only'
+
+        req_terminate_debuggee
+      end
+    end
+
+    # The stopped thread is autoloading AutoFoo: another thread that reads AutoFoo waits for it.
+    def test_completion_of_a_constant_the_stopped_thread_autoloads
+      Dir.mktmpdir do |dir|
+        auto_foo = File.join(dir, 'auto_foo.rb')
+        File.write(auto_foo, "class AutoFoo\n  def self.hello_world; end\n  debugger\nend\n")
+        program = <<~RUBY
+          1| autoload :AutoFoo, #{auto_foo.dump}
+          2| AutoFoo.hello_world
+        RUBY
+
+        run_protocol_scenario program, cdp: false do
+          send_dap_request 'continue', threadId: 1
+          stopped = find_response :event, 'stopped', 'V<D'
+          stack = send_dap_request 'stackTrace', threadId: stopped.dig(:body, :threadId)
+          frame = stack.dig(:body, :stackFrames, 0, :id)
+
+          assert_includes completion_labels(frame, text: 'AutoFoo.hel', column: 12), 'AutoFoo.hello_world'
+
+          req_terminate_debuggee
+        end
+      end
+    end
+
     def attach_to_dap_server
       super(initialize_arguments: @dap_client_id ? {clientID: @dap_client_id} : {})
     end
