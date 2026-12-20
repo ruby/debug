@@ -348,6 +348,8 @@ module DEBUGGER__
     ensure
       # Also after an error, such as a malformed frame: the next client cannot remove them.
       clear_dap_breakpoints
+      # The objects its evaluations keep are freed; the next client has its own references.
+      @dap_references = nil
       send_event :terminated unless @sock.closed?
     end
 
