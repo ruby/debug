@@ -181,6 +181,33 @@ module DEBUGGER__
       end
     end
 
+    BUSY_PROGRAM = <<~RUBY
+       1| i = 0
+       2| while i < 300_000
+       3|   i += 1
+       4| end
+       5| sleep 10
+    RUBY
+
+    # The thread that logs sends at each pass; the requests get answered in between.
+    def test_requests_are_answered_while_a_logpoint_logs_in_a_busy_loop
+      run_protocol_scenario BUSY_PROGRAM, cdp: false do
+        set_line_breakpoints({line: 3, logMessage: 'i={i}'})
+
+        send_dap_request 'continue', threadId: 1
+        send_dap_request 'pause', threadId: 1
+        stopped = find_response :event, 'stopped', 'V<D'
+        stack = send_dap_request 'stackTrace', threadId: stopped.dig(:body, :threadId)
+        frame = stack.dig(:body, :stackFrames, 0, :id)
+        # Answered when the loop ended, the pause would stop in the sleep.
+        evaluated = send_dap_request 'evaluate', frameId: frame, expression: 'i < 300_000', context: 'repl'
+        assert_equal 'true', evaluated.dig(:body, :result)
+
+        set_line_breakpoints
+        req_terminate_debuggee
+      end
+    end
+
     private
 
     def set_line_breakpoints(*breakpoints)
