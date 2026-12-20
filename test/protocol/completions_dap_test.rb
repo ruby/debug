@@ -183,6 +183,35 @@ module DEBUGGER__
       omit 'repl_type_completor does not load in the debuggee' unless typed
     end
 
+    # A pause stops the thread in a signal handler, where the completor and RBS signatures cannot be required.
+    def test_completion_at_a_pause
+      program = <<~RUBY
+        1| pause_list = [1, 2]
+        2| puts 'paused loop'
+        3| loop { sleep 0.01 }
+      RUBY
+
+      run_protocol_scenario program, cdp: false do
+        send_dap_request 'continue', threadId: 1
+        Timeout.timeout(TIMEOUT_SEC) do
+          Thread.pass until @remote_info.debuggee_backlog.any? { |line| line.include?('paused loop') }
+        end
+        send_dap_request 'pause', threadId: 1
+        stopped = find_response :event, 'stopped', 'V<D'
+        stack = send_dap_request 'stackTrace', threadId: stopped.dig(:body, :threadId)
+        frame = stack.dig(:body, :stackFrames).find { |f| f[:name] == '<main>' }&.fetch(:id)
+
+        assert_includes completion_labels(frame, text: 'pause_l', column: 8), 'pause_list'
+        completor = send_dap_request 'evaluate', frameId: frame, expression: 'DEBUGGER__::RubyCompletion.completor.inspect', context: 'repl'
+        # With repl_type_completor, the first completion also loads the RBS signatures.
+        if completor.dig(:body, :result) == '":type"'
+          assert_includes completion_labels(frame, text: 'pause_list.first.ti', column: 20), 'pause_list.first.times'
+        end
+
+        req_terminate_debuggee
+      end
+    end
+
     def attach_to_dap_server
       super(initialize_arguments: @dap_client_id ? {clientID: @dap_client_id} : {})
     end
