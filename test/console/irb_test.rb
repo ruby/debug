@@ -84,6 +84,23 @@ module DEBUGGER__
       ENV["RUBY_DEBUG_IRB_CONSOLE"] = nil
     end
 
+    # IRB::Context keeps the irb console's patch. An IRB of the program (IRB.start) evaluates
+    # on its own thread, as without the debugger: the threads are not paused at each line after it.
+    def test_an_irb_of_the_program_leaves_the_threads_running
+      code = <<~RUBY
+        1| require File.join(File.dirname($LOADED_FEATURES.grep(%r{/debug/session\\.rb\\z}).first), 'irb_integration')
+        2| context = Class.new { def evaluate(*); :evaluated; end }.prepend(DEBUGGER__::IrbPatch).new
+        3| p context.evaluate(nil, 1)
+        4| p DEBUGGER__::SESSION.instance_variable_get(:@thread_stopper).enabled?
+        5| binding.b
+      RUBY
+      debug_code(code, remote: false) do
+        type 'c'
+        assert_line_text(/:evaluated\s+false\b/)
+        type 'c'
+      end
+    end
+
     private
 
     # assert_line_text ignores the prompt line, so we can't use it to assert the prompt transition
