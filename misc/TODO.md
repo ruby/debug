@@ -55,6 +55,18 @@
   Raising it again when the session leaves would raise it at an unrelated
   place and time, so it is left as is: the timeout comes only because the
   debugger held the thread.
+* Evaluating a string with a file name and line (`eval(src, binding,
+  "t.rb", 3)`) is taken as a reload of that file, so the breakpoints there
+  are lost. Telling the two apart (not re-binding to an eval's iseq) would
+  fix it. Found in a review of v1.11.2..v1.13.1, reproduced.
+* A method breakpoint does not stop after the method is defined again. It
+  needs to watch the redefinition and bind again. Found in a review of
+  v1.11.2..v1.13.1, reproduced.
+* With `fork_mode both`, a fork in an evaluation at a stop leaves the child
+  unable to leave the stop: the lock counts after fork do not follow the
+  stopped state. Found in a review of v1.11.2..v1.13.1, reproduced.
+* `add_line_breakpoint` can wait for ever: when `event!` fails, it should
+  return at once. Found by reading in a review of v1.11.2..v1.13.1.
 
 ## UI
 
@@ -75,6 +87,11 @@
   input echo). `--batch` avoids them, as it reads no input.
 * `RUBY_DEBUG_NO_COLOR` (and a non-tty console dropping colors) is global, so
   it also affects a remote client's output in the same process.
+* A history line that ends with `\` (`p ?\\`, `b C:\dir\`) is joined
+  with the next line when the history is read: since 1.13.0 a multi-line
+  entry is saved as lines ending with `\`, as irb does. Also with a history
+  file v1.11.2 wrote; the file itself is not changed. Found by reading in a
+  review of v1.11.2..v1.13.1.
 
 ## Debug command
 
@@ -182,6 +199,23 @@
   breakpoints, so the debuggee runs on instead of waiting at the next hit
   as v1.11.2 did (commit "Remove a DAP client's breakpoints however it
   disconnects"). Kept on purpose; reconsider if users complain.
+* A command string queued while the program runs (`continue` with
+  nonstop, `,c`) runs by itself at the next stop. Dropping such commands at
+  a stop, and sending `continued` for `,c` too, would fix it. Found in a
+  review of v1.11.2..v1.13.1, reproduced.
+* An `evaluate` that ends its thread gets no response, and no `continued`
+  comes (v1.11 is worse). Found in a review of v1.11.2..v1.13.1,
+  reproduced.
+* `,q!` in the Debug Console writes a raw console protocol `quit` on the
+  DAP socket. `UI_DAP` should define `quit` (end or refuse). Found in a
+  review of v1.11.2..v1.13.1, reproduced.
+* An `rdbgTraceInspector` request while the program runs is answered only
+  at the next stop; `notStopped` could be returned at once. Found in a
+  review of v1.11.2..v1.13.1, reproduced.
+* Three narrow races around connecting and disconnecting a DAP client: a
+  send before `dap_setup` (see the greeting item above), an
+  `@after_disconnect` left over, and `configurationDone` with no selected
+  thread. Found by reading in a review of v1.11.2..v1.13.1.
 
 ## Tests
 
