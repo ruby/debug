@@ -224,6 +224,20 @@
   send before `dap_setup` (see the greeting item above), an
   `@after_disconnect` left over, and `configurationDone` with no selected
   thread. Found by reading in a review of v1.11.2..v1.13.1.
+* A DAP pause can stop the program's thread while it holds a lock the
+  session thread needs: `Session#try_pending_method_breakpoints` holds the
+  line breakpoint lock (`synchronize_line_breakpoints`) while it resolves a
+  pending function breakpoint and sends the `breakpoint` event. The
+  `stopped` event comes, but the next `evaluate` (its `on_load`),
+  `setBreakpoints`, `continue` and `disconnect` get no answer. Reproduced
+  by injecting the pause there (in a review of #1255; the window is narrow).
+  The pause in the send lock is deferred to the end of the send since #1255.
+* A DAP pause just before the client disconnects can be lost while a
+  logpoint logs: the next client finds the program running (16 of 16 runs
+  with an injected close in a review of #1255, not rerun; also before it).
+  The debug log shows the
+  session taking `continue` from the closed client's queue
+  (`readline: nil`). Without a logpoint the program stays stopped.
 
 ## Tests
 
