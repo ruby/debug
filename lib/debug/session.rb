@@ -275,6 +275,8 @@ module DEBUGGER__
       @tp_thread_begin.disable
       @tp_thread_end.disable
       @bps.each_value{|bp| bp.disable}
+      # A pending method breakpoint tracks the methods defined later; it would enable itself.
+      Session.deactivate_method_added_trackers
       @th_clients.each_value{|thc| thc.close}
       @tracers.values.each{|t| t.disable}
       @q_evt.close
