@@ -121,6 +121,27 @@ module DEBUGGER__
       end
     end
 
+    # Evaluation results are kept across stops, but not for the next client.
+    def test_the_next_client_does_not_get_the_evaluations_of_the_one_before
+      run_protocol_scenario "1| a = 1\n2| puts 'dap disconnect resumed'\n", cdp: false do
+        evaluation = send_dap_request 'evaluate', expression: '[:old_client_object]', context: 'repl'
+        reference = evaluation.dig(:body, :variablesReference)
+        assert_operator reference, :>, 0
+        send_dap_request 'disconnect', terminateDebuggee: false, suspendDebuggee: true
+        close_reader
+
+        attach_to_dap_server
+        assert_reattached
+        find_response :event, 'stopped', 'V<D'
+        variables = send_custom_dap_request 'variables', variablesReference: reference
+        values = (variables.dig(:body, :variables) || []).map { |v| v[:value] }
+        assert_not_include values, ':old_client_object'
+        assert_equal false, variables[:success]
+
+        req_terminate_debuggee
+      end
+    end
+
     # A new connection pauses a running debuggee anyway; this one stops before that.
     def test_disconnect_with_suspendDebuggee_stops_a_running_debuggee
       program = <<~RUBY
