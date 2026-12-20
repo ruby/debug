@@ -146,6 +146,19 @@ module DEBUGGER__
       assert_equal 'foo_変数', words.first.encode(Encoding::UTF_8)
     end
 
+    # In the C locale the input and the environment are US-ASCII strings with the bytes as typed.
+    def test_us_ascii_and_binary_lines_keep_their_bytes
+      line = "command 123 80 p \"あ\""
+      assert_equal line.b, Client.to_wire(line.b.force_encoding(Encoding::US_ASCII)).b
+      assert_equal line.b, Client.to_wire(line.b).b
+    end
+
+    def test_a_typed_line_keeps_its_bytes
+      typed = " p \"あ\"\n".b.force_encoding(Encoding::US_ASCII)
+      assert_equal 'p "あ"'.b, Client.typed_command(typed).b
+      assert_equal 'quit', Client.typed_command(nil)
+    end
+
     def test_no_answer
       verbose, $VERBOSE = $VERBOSE, nil
       Client.const_set(:COMPLETION_TIMEOUT, 0.2)
