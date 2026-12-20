@@ -346,11 +346,15 @@ module DEBUGGER__
       end
     rescue Errno::ECONNRESET
     ensure
-      # Also after an error, such as a malformed frame: the next client cannot remove them.
-      clear_dap_breakpoints
-      # The objects its evaluations keep are freed; the next client has its own references.
-      @dap_references = nil
-      send_event :terminated unless @sock.closed?
+      # At exit the VM kills this thread and the session raises Terminate into it: the second
+      # must not cut this short, or the client never gets terminated.
+      Thread.handle_interrupt(Object => :never) do
+        # Also after an error, such as a malformed frame: the next client cannot remove them.
+        clear_dap_breakpoints
+        # The objects its evaluations keep are freed; the next client has its own references.
+        @dap_references = nil
+        send_event :terminated unless @sock.closed?
+      end
     end
 
     def valid_exception_filter_option?(option)
