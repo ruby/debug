@@ -188,6 +188,40 @@ module DEBUGGER__
     end
   end
 
+  class ForkDetachedParentTest < ConsoleTestCase
+    def program
+      <<~RUBY
+         1| r, w = IO.pipe
+         2| pid = fork do
+         3|   w.close
+         4|   binding.b
+         5|   :child
+         6| end
+         7| r.close
+         8| class Foo
+         9|   def bar; 'from the parent'; end
+        10| end
+        11| w.puts Foo.new.bar
+        12| w.close
+        13| Process.wait pid
+      RUBY
+    end
+
+    # The parent, detached, defines the method of a pending method breakpoint: it runs on untouched.
+    # The child reads what the parent got, or nothing if the parent died.
+    def test_a_detached_parent_defines_the_method_of_a_pending_breakpoint
+      debug_code(program, remote: false) do
+        type "config fork_mode = child"
+        type "b Foo#bar"
+        type "c"
+        assert_line_num 4
+        type "p r.gets"
+        assert_line_text(/=> "from the parent\\n"/)
+        type "c"
+      end
+    end
+  end
+
   class ForkInEvaluationTest < ConsoleTestCase
     def program
       <<~RUBY
