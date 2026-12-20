@@ -161,16 +161,27 @@ module DEBUGGER__
       end
     end
 
-    # The console protocol's lines are UTF-8; on this side, the client's own encoding.
-    LOCAL_ENCODING = [Encoding::US_ASCII, Encoding::BINARY].include?(Encoding.default_external) ? Encoding::UTF_8 : Encoding.default_external
+    # The console protocol's lines are UTF-8; on this side, the client's own encoding, if it can read the protocol's words.
+    LOCAL_ENCODING = (e = Encoding.default_external).ascii_compatible? && ![Encoding::US_ASCII, Encoding::BINARY].include?(e) ? e : Encoding::UTF_8
 
     def self.to_wire str
-      str.encoding == Encoding::UTF_8 ? str.scrub : str.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+      case str.encoding
+      when Encoding::UTF_8 then str.scrub
+      # In the C locale the input and the environment are US-ASCII: pass their bytes on, as before.
+      when Encoding::US_ASCII, Encoding::BINARY then str.b
+      else str.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+      end
     end
 
     def self.from_wire line
       line = line.force_encoding(Encoding::UTF_8).scrub
       LOCAL_ENCODING == Encoding::UTF_8 ? line : line.encode(LOCAL_ENCODING, invalid: :replace, undef: :replace)
+    end
+
+    # In the C locale a typed line is US-ASCII holding the bytes above 0x7F, which strip refuses.
+    def self.typed_command line
+      line = line.b if line && !line.valid_encoding?
+      (line || 'quit').strip
     end
 
     # A command message is one line: escape newlines, and backslashes to undo it.
@@ -295,7 +306,7 @@ module DEBUGGER__
             trap(:SIGINT, prev_trap)
           end
 
-          line = (line || 'quit').strip
+          line = Client.typed_command(line)
           send "command #{pid} #{@width} #{Client.encode_command(line)}"
 
         when /^ask (\d+) (.*)/
