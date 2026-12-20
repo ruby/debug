@@ -281,8 +281,30 @@ module DEBUGGER__
       suspend tp.event, tp, bp: bp, breakpoints: breakpoints
     end
 
+    # A stop in a signal handler keeps what the interrupted code holds: a message half
+    # sent to the client, a lock of the debugger. In this block, a signal that comes
+    # stops at its end instead, so that the session can send and take the lock.
+    # Kept on the thread, not its ThreadClient: making one waits for the session.
+    # Counted up and down, not restored: the thread's fibers may leave in any order.
+    def self.defer_trap
+      th = Thread.current
+      th.thread_variable_set(:__debugger_trap_defer_depth, (th.thread_variable_get(:__debugger_trap_defer_depth) || 0) + 1)
+      begin
+        yield
+      ensure
+        depth = th.thread_variable_get(:__debugger_trap_defer_depth) - 1
+        th.thread_variable_set(:__debugger_trap_defer_depth, depth)
+        if depth == 0 && (sig = th.thread_variable_get(:__debugger_trap_deferred))
+          th.thread_variable_set(:__debugger_trap_deferred, nil)
+          ThreadClient.current.on_trap sig
+        end
+      end
+    end
+
     def on_trap sig
-      if waiting?
+      if (@thread.thread_variable_get(:__debugger_trap_defer_depth) || 0) > 0
+        @thread.thread_variable_set(:__debugger_trap_deferred, sig)
+      elsif waiting?
         # raise Interrupt
       else
         suspend :trap, sig: sig

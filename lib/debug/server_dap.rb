@@ -238,17 +238,19 @@ module DEBUGGER__
 
     def send **kw
       if sock = @sock
-        str = @send_lock.synchronize do
-          # Debuggee threads also send (logpoint output); seq must stay unique and in order.
-          kw[:seq] = @seq += 1
-          str = begin
-            JSON.dump(kw)
-          rescue JSON::GeneratorError, EncodingError
-            # A string from the program (an exception's message, a value) is not valid UTF-8.
-            JSON.dump(utf8_strings(kw))
+        str = ThreadClient.defer_trap do
+          @send_lock.synchronize do
+            # Debuggee threads also send (logpoint output); seq must stay unique and in order.
+            kw[:seq] = @seq += 1
+            str = begin
+              JSON.dump(kw)
+            rescue JSON::GeneratorError, EncodingError
+              # A string from the program (an exception's message, a value) is not valid UTF-8.
+              JSON.dump(utf8_strings(kw))
+            end
+            sock.write "Content-Length: #{str.bytesize}\r\n\r\n#{str}"
+            str
           end
-          sock.write "Content-Length: #{str.bytesize}\r\n\r\n#{str}"
-          str
         end
         show_protocol '<', str
       end

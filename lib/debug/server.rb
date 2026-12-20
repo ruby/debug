@@ -387,13 +387,16 @@ module DEBUGGER__
         enum = [''].each
       end
 
-      sock skip: true do |s|
-        enum.each do |line|
-          msg = UI_ServerBase.to_wire("out #{line.chomp}")
-          if s
-            s.puts msg
-          else
-            @unsent_messages << msg
+      # Debuggee threads also write here (logpoint output).
+      ThreadClient.defer_trap do
+        sock skip: true do |s|
+          enum.each do |line|
+            msg = UI_ServerBase.to_wire("out #{line.chomp}")
+            if s
+              s.puts msg
+            else
+              @unsent_messages << msg
+            end
           end
         end
       end
