@@ -224,7 +224,7 @@ module DEBUGGER__
           next if hits.empty?
 
           logs, hits = hits.partition(&:log_message)
-          logs.each { |bp| bp.log(tp) } unless logs.empty? || ThreadClient.current.management?
+          logs.each { |bp| bp.log(tp) } unless logs.empty? || ThreadClient.current.skip_events?
           next if hits.empty?
 
           hits.each { |bp| bp.delete_on_hit if bp.oneshot? }

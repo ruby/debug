@@ -78,6 +78,22 @@ module DEBUGGER__
       read_until(/\Aout => .*#<Encoding:UTF-8>/)
     end
 
+    # The stopped thread is autoloading AutoFoo: another thread that reads AutoFoo waits for it.
+    def test_candidates_of_a_constant_the_stopped_thread_autoloads
+      Dir.mktmpdir do |dir|
+        auto_foo = File.join(dir, 'auto_foo.rb')
+        File.write(auto_foo, "class AutoFoo\n  def self.hello_world; end\n  debugger\nend\n")
+        connect "autoload :AutoFoo, #{auto_foo.dump}\nAutoFoo.hello_world\n"
+        pid = read_until(/\Ainput (\d+)/)[1]
+        @sock.puts "command #{pid} 80 c"
+        pid = read_until(/\Ainput (\d+)/)[1]
+
+        @sock.puts "complete #{pid} 7 11 AutoFoo.hel"
+        words = read_until(/\Acompletion #{pid} 7(?: (.*))?\z/)[1].to_s.split(' ')
+        assert_include words, 'AutoFoo.hello_world'
+      end
+    end
+
     def test_an_empty_answer_while_the_program_runs
       connect "loop{ sleep 0.1 }\n", nonstop: true
       @sock.puts "complete #{@debuggee_pid} 7 3 foo"

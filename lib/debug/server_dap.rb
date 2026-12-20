@@ -1147,13 +1147,9 @@ module DEBUGGER__
         line_offset = lines.take(line_index).sum { |previous| previous.encode(Encoding::UTF_16LE).bytesize / 2 + 1 }
         # With the lines before the cursor: the type completor reads them, as `y = list\ny.fi`.
         before = (lines.take(line_index) << prefix.encode(Encoding::UTF_8)).join("\n")
-        # The candidates come from the session thread, as in the console. A stop by pause is in a trap handler,
-        # where the completor cannot be required, and a raise in the completor would stop at a catch breakpoint.
-        b = fid.nil? ? TOPLEVEL_BINDING : tc.get_frame(fid)&.binding
-        if b && (word = before[/[^\s{]+\z/])
-          words = RubyCompletion.candidates(before.delete_suffix(word), word, b)
-        end
-        request_tc [:dap, :completions, req, fid, before, line_offset + column_offset, words || []], tc
+        # The stopped thread computes the candidates (see RubyCompletion).
+        RubyCompletion.prepare
+        request_tc [:dap, :completions, req, fid, before, line_offset + column_offset], tc
       else
         if respond_to? mid = "custom_dap_request_#{req['command']}"
           __send__ mid, req
@@ -1503,11 +1499,12 @@ module DEBUGGER__
         event! :protocol_result, :evaluate, req, message: message, tid: self.id, **evaluated
 
       when :completions
-        fid, text, cursor_offset, words = args
+        fid, text, cursor_offset = args
         b = fid.nil? ? TOPLEVEL_BINDING : get_frame(fid)&.binding
         word = text[/[^\s{]+\z/]
+        words = b && word ? debugger_internal { RubyCompletion.candidates(text.delete_suffix(word), word, b) } : []
 
-        event! :protocol_result, :completions, req, targets: words.map{|phrase|
+        targets = debugger_internal { words.map{|phrase|
           detail = nil
 
           if /\b([_a-zA-Z]\w*[!\?]?)\z/ =~ phrase
@@ -1532,7 +1529,8 @@ module DEBUGGER__
             start: cursor_offset - length + 1,
             length: length,
           }.compact
-        }
+        } }
+        event! :protocol_result, :completions, req, targets: targets
 
       else
         if respond_to? mid = "custom_dap_request_#{type}"

@@ -1538,12 +1538,25 @@ module DEBUGGER__
       []
     end
 
-    # Candidates to complete a Ruby expression at the current frame with. This runs on the session thread,
-    # like the console itself: the completors read variables and constants, they do not run the input.
+    # Candidates to complete a Ruby expression at the current frame with, for the console at its prompt.
+    # The stopped thread computes them (see RubyCompletion) and answers on its own queue, as the session
+    # thread is in the console's readline, not taking events.
     def ruby_completion_candidates preposing, target
-      return [] unless frame = @tc&.current_frame
+      return [] unless (tc = @tc)&.current_frame
       require_relative 'ruby_completion'
-      RubyCompletion.candidates(preposing, target, frame.eval_binding)
+      RubyCompletion.prepare
+      answer = Thread::Queue.new
+      tc << [:complete, preposing, target, answer]
+      # Another thread that is not paused can kill it meanwhile: then no answer comes.
+      while tc.thread.alive?
+        if QUEUE_POP_TIMEOUT
+          candidates = answer.pop(timeout: 0.5) and return candidates
+        else
+          return answer.pop unless answer.empty?
+          sleep 0.1 # a TAB waits up to this for its answer
+        end
+      end
+      answer.empty? ? [] : answer.pop
     end
 
     def process_command line
