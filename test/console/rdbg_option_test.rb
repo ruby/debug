@@ -410,7 +410,7 @@ module DEBUGGER__
 
     # Options the mode does not use are an error, not silently ignored.
     def test_batch_does_not_run_the_program_without_its_breakpoints
-      ["--break 2", "--break no_such_file.rb:1", "--break 'foo bar'", "--catch 'Foo log: x'"].each do |bp|
+      ["--break 2", "--break no_such_file.rb:1", "--break 'foo bar'", "--break foo.rb", "--catch 'Foo log: x'"].each do |bp|
         out = run_rdbg_to_end("--batch #{bp} --catch RuntimeError -- -e 'puts :ran'")
         assert_match(/\(rdbg:breakpoints\) quit! 1/, out)
         assert_not_match(/^ran$/, out)
@@ -421,6 +421,13 @@ module DEBUGGER__
     def test_does_not_run_the_program_without_its_breakpoints
       out = run_rdbg_to_end("--break 2 -- -e 'puts :ran'")
       assert_match(/break 2: give the file too, as FILE:2\s+\(rdbg:breakpoints\) quit! 1/m, out)
+      assert_not_match(/^ran$/, out)
+    end
+
+    # A file without a line is taken as a method breakpoint (foo.rb as foo#rb), which is refused later.
+    def test_does_not_run_the_program_with_a_file_and_no_line
+      out = run_rdbg_to_end("--break foo.rb -- -e 'puts :ran'")
+      assert_match(/Not a constant name: "foo"\s+\(rdbg:breakpoints\) quit! 1/m, out)
       assert_not_match(/^ran$/, out)
     end
 

@@ -688,8 +688,9 @@ module DEBUGGER__
           if bp
             add_bp(bp)
             show_bps bp
-          else
-            # can't make a bp
+          elsif @preset_command&.source == 'breakpoints'
+            # As for the failures seen at once in wait_command: this result comes after it.
+            @preset_command.commands = ['quit! 1']
           end
         when :trace_pass
           obj_id = ev_args[1]
