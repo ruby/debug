@@ -263,3 +263,11 @@
   sets them in `ENV`), so a test that spawns rdbg itself sees
   `INTERNAL_INFO` lines depending on the test order. `BatchOptionTest` clears
   `RUBY_DEBUG_TEST_UI` for this.
+* Investigate if it recurs:
+  `ObjectInstanceVariableWatchingTest::ConditionTest#test_condition_is_evaluated_in_the_watched_object`
+  failed once on macOS Ruby 3.2 in remote mode
+  (https://github.com/ruby/debug/actions/runs/50607330972/job/156155585920,
+  a branch that changes only the client's encoding and the cookie check).
+  It stopped at the right place, but the message lacked the old value:
+  `Stop by #1  BP - Watch  #<Student:...> @age = 26` (expected:
+  `@age = 25 -> 26`). Not run locally yet.
