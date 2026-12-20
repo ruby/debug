@@ -275,7 +275,7 @@ module DEBUGGER__
               # Use scrub to handle encoding issues gracefully
               scrubbed = record.scrub.strip
               if !record.start_with?(FH) && !scrubbed.empty?
-                f.puts scrubbed.gsub("\n", "\\\n")
+                f.puts Console.history_lines(scrubbed)
               end
             }
           }
@@ -292,11 +292,29 @@ module DEBUGGER__
       history.count
     end
 
-    # A line ending with a backslash goes on in the next line, as irb saves multi-line input.
     private def history_entries lines
-      lines.map{|line| line.scrub.rstrip}.slice_after{|line| !line.end_with?("\\")}.map{|ls|
-        ls.map{|line| line.delete_suffix("\\")}.join("\n").strip
+      Console.history_entries(lines)
+    end
+
+    # The backslashes a line of an entry ends with are written twice, and one more says that the
+    # entry goes on: an input ending with a backslash (`p ?\\`) stays one entry.
+    def self.history_lines record
+      record.split("\n").map{|line| line.sub(/\\+\z/){|bs| bs * 2}}.join("\\\n")
+    end
+
+    def self.history_entries lines
+      entries = []
+      entry = []
+      lines.each{|line|
+        line = line.scrub.rstrip
+        n = line[/\\*\z/].size
+        entry << line[0, line.size - n] + "\\" * (n / 2)
+        next if n.odd?
+        entries << entry.join("\n").strip
+        entry = []
       }
+      entries << entry.join("\n").strip unless entry.empty?
+      entries
     end
   end # class Console
 end
