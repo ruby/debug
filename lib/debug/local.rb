@@ -73,20 +73,23 @@ module DEBUGGER__
     def puts str = nil
       return if @output_closed
 
-      case str
-      when Array
-        str.each{|line|
-          $stdout.puts line.chomp
-        }
-      when String
-        str.each_line{|line|
-          $stdout.puts line.chomp
-        }
-      when nil
-        $stdout.puts
+      # Debuggee threads also write here (logpoint and tracer output).
+      ThreadClient.defer_trap do
+        case str
+        when Array
+          str.each{|line|
+            $stdout.puts line.chomp
+          }
+        when String
+          str.each_line{|line|
+            $stdout.puts line.chomp
+          }
+        when nil
+          $stdout.puts
+        end
+        # Redirected to a file, logpoints must show while the program runs.
+        $stdout.flush if $stdout.respond_to?(:flush)
       end
-      # Redirected to a file, logpoints must show while the program runs.
-      $stdout.flush if $stdout.respond_to?(:flush)
     rescue Errno::EPIPE
       # The reader is gone (`rdbg ... | head`): write no more and let the program run on, as v1.11.2 did.
       @output_closed = true

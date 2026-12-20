@@ -2261,7 +2261,7 @@ module DEBUGGER__
     ## event
 
     def synchronize_line_breakpoints(&block)
-      @line_breakpoint_lock.synchronize(&block)
+      ThreadClient.defer_trap{ @line_breakpoint_lock.synchronize(&block) }
     end
 
     # can be called by other threads

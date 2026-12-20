@@ -224,14 +224,17 @@
   send before `dap_setup` (see the greeting item above), an
   `@after_disconnect` left over, and `configurationDone` with no selected
   thread. Found by reading in a review of v1.11.2..v1.13.1.
-* A DAP pause can stop the program's thread while it holds a lock the
-  session thread needs: `Session#try_pending_method_breakpoints` holds the
-  line breakpoint lock (`synchronize_line_breakpoints`) while it resolves a
-  pending function breakpoint and sends the `breakpoint` event. The
-  `stopped` event comes, but the next `evaluate` (its `on_load`),
-  `setBreakpoints`, `continue` and `disconnect` get no answer. Reproduced
-  by injecting the pause there (in a review of #1255; the window is narrow).
-  The pause in the send lock is deferred to the end of the send since #1255.
+* A pause stops the program's thread in the signal handler, so that a
+  thread in `sleep` or IO stops too. What the session also needs is marked
+  with `ThreadClient.defer_trap` (#1255), and a pause in it stops at its
+  end; two things are left:
+  * At a stop in the handler, an expression that takes a Mutex fails with
+    `can't be called from trap context` (reproduced in the local console
+    with SIGINT). It needs the VM to let the debugger run out of the trap
+    context; a deferred stop is out of it already.
+  * A pause while the program's own code writes to `$stdout` in the local
+    console keeps its write lock, which the console's prompt needs. Not
+    reproduced; the debugger cannot mark the program's code.
 * A DAP pause just before the client disconnects can be lost while a
   logpoint logs: the next client finds the program running (16 of 16 runs
   with an injected close in a review of #1255, not rerun; also before it).
