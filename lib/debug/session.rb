@@ -176,6 +176,10 @@ module DEBUGGER__
       @ui.remote?
     end
 
+    def session_thread?
+      Thread.current.equal?(@session_server)
+    end
+
     def stop_stepping? file, line, subsession_id = nil, tp = nil
       if tp
         # Called on every line of a step; most have no hook, which the line number alone tells.
