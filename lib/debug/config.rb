@@ -412,7 +412,7 @@ module DEBUGGER__
         o.separator "  #{' ' * rdbg.size}                If there are multiple processes are waiting for the"
         o.separator "  #{' ' * rdbg.size}                debugger connection, list possible debuggee names."
         o.separator "  '#{rdbg} -A path'      tries to connect via UNIX domain socket with given path name."
-        o.separator "  '#{rdbg} -A port'      tries to connect to localhost:port via TCP/IP."
+        o.separator "  '#{rdbg} -A port'      tries to connect to the host (RUBY_DEBUG_HOST, 127.0.0.1 by default) and port via TCP/IP."
         o.separator "  '#{rdbg} -A host port' tries to connect to host:port via TCP/IP."
 
         o.separator ''

@@ -130,7 +130,8 @@ module DEBUGGER__
         connect_unix
       when 1
         if /\A\d+\z/ =~ (arg = argv.shift.strip)
-          connect_tcp nil, arg.to_i
+          # The debuggee's host, 127.0.0.1 by default: a nil host tries ::1 first, where the same port can be another's.
+          connect_tcp CONFIG[:host], arg.to_i
         else
           connect_unix arg
         end
