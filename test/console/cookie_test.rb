@@ -3,6 +3,9 @@
 require_relative '../support/console_test_case'
 require 'socket'
 
+# A remote debuggee: not on ruby/ruby's CI, as ConsoleTestCase::NO_REMOTE.
+return if ENV['GITHUB_REPOSITORY'] == 'ruby/ruby'
+
 module DEBUGGER__
   class CookieTest < ConsoleTestCase
     COOKIE = 'secret'
