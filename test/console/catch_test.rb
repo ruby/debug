@@ -86,6 +86,36 @@ module DEBUGGER__
     end
   end
 
+  class OverriddenClassNameCatchTest < ConsoleTestCase
+    def program
+      <<~RUBY
+      1| class Weird < StandardError
+      2|   def self.name; raise "no name"; end
+      3| end
+      4| begin; raise Weird; rescue Weird; end
+      5| binding.b
+      RUBY
+    end
+
+    def test_a_class_whose_name_raises_does_not_end_the_program
+      debug_code(program) do
+        type 'catch RuntimeError'
+        type 'continue'
+        assert_line_num 5
+        type 'kill!'
+      end
+    end
+
+    def test_a_class_whose_name_raises_is_caught_by_its_name
+      debug_code(program) do
+        type 'catch Weird'
+        type 'continue'
+        assert_line_text(/Stop by #0  BP - Catch  "Weird"/)
+        type 'kill!'
+      end
+    end
+  end
+
   class OverlappingCatchTest < ConsoleTestCase
     def program
       <<~RUBY

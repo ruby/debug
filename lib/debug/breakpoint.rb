@@ -650,7 +650,8 @@ module DEBUGGER__
     def hit? tp, exc
       return false if skip_path?(tp.path)
       return false if @cond && !safe_eval(tp.binding, @cond)
-      return false unless exc.class.ancestors.any? { |cls| @pat === cls.name }
+      # Module#name: the program can override `name` on its classes, even to raise.
+      return false unless exc.class.ancestors.any? { |cls| @pat === M_NAME.bind_call(cls) }
 
       @last_exc = exc
       true
