@@ -11,7 +11,7 @@ begin
 
   require "irb/color_printer"
 rescue LoadError
-  warn "DEBUGGER: can not load newer irb for coloring. Write 'gem \"debug\" in your Gemfile."
+  # No colors then (irb cannot load with --disable-gems, for example); the console works without them.
 end
 
 module DEBUGGER__
