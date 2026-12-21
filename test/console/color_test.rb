@@ -22,7 +22,15 @@ module DEBUGGER__
     MAGENTA   = "\e[35m"
     CYAN      = "\e[36m"
 
-    ENV['TERM'] = 'xterm-256color' # This environment variable is not defined in some platforms such as Ubuntu.
+    # TERM is not defined on some platforms such as Ubuntu, and a console test before this one sets TERM=dumb.
+    def setup
+      @term = ENV['TERM']
+      ENV['TERM'] = 'xterm-256color'
+    end
+
+    def teardown
+      ENV['TERM'] = @term
+    end
 
     def test_colored_inspect_color_objects_if_use_colorize
       stub_width_method
