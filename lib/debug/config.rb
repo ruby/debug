@@ -305,8 +305,10 @@ module DEBUGGER__
         end
 
         o.on('-e DEBUG_COMMAND', 'Execute debug command at the beginning of the script.') do |cmd|
-          config[:commands] ||= ''
-          config[:commands] += cmd + ';;'
+          # The commands so far may come from RUBY_DEBUG_COMMANDS, without a `;;` at the end.
+          cmds = config[:commands].to_s
+          cmds += ';;' unless cmds.empty? || cmds.rstrip.end_with?(';;')
+          config[:commands] = cmds + cmd + ';;'
         end
 
         o.on('-x FILE', '--init-script=FILE', 'Execute debug command in the FILE.') do |file|

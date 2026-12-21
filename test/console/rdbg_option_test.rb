@@ -384,6 +384,11 @@ module DEBUGGER__
       assert_not_match(/^after_rescue$/, out)
     end
 
+    def test_e_commands_come_after_those_of_the_environment
+      out = run_batch("x = 1\n", "--batch -e 'p 3'", env: {'RUBY_DEBUG_COMMANDS' => 'p 1;; p 2'})
+      assert_match(/\(rdbg:batch\) p 2\s+=> 2\s+\(rdbg:batch\) p 3\s+=> 3\s+\(rdbg:batch\) quit/, out)
+    end
+
     def test_batch_alone_ends_at_the_beginning
       out = run_batch(<<~RUBY, "--batch")
         puts :at_the_end
