@@ -200,9 +200,6 @@ the trap context.
   Since 1.12.0, which added `log:`.
 * `-e` splits its commands on `;;`, so a breakpoint command with `do: a ;;
   b` cannot be given with `-e`. `--break` takes it as is.
-* `RUBY_DEBUG_COMMANDS='p 1;; p 2'` with `-e 'p 3'` runs `p 2p 3`: the two
-  are joined without a separator (`config.rb`, where the `-e` commands are
-  added). v1.13.1 and v1.11.2 are the same.
 * A `c` in `-x` or an rc file does not run the program: these commands run
   at startup, before the program starts, and `c` only ends that stop. The
   commands after it run at the next stop (the first line, unless `-n`,
@@ -224,9 +221,6 @@ the trap context.
   breakpoint on a line (`NoMethodError` for `same_iseq?` in
   `Session#add_line_breakpoint_hook`). Only a development checkout can have
   one.
-* With `--disable-gems`, the debugger prints `DEBUGGER: can not load newer
-  irb for coloring. Write 'gem "debug" in your Gemfile.`: a hint about a gem
-  that cannot be loaded, which the console should not give.
 
 ## Console
 
@@ -315,14 +309,17 @@ the trap context.
 * Malformed `stackTrace` arguments (`startFrame: "a"`) drop the connection.
   The `setExceptionBreakpoints` result messages are `bp.inspect` or `"nil"`.
   v1.13.1 is the same.
-* An exception whose class's `name` raises ends the program under the `any`
-  filter (and the console's `catch`): `CatchBreakpoint#hit?` calls
-  `cls.name`. Calling `Module#name` with `bind_call` would fix it. With a
-  usual `name`, a `message`, `inspect` or `to_s` that raises does not.
-  v1.13.1 and v1.11.2 are the same.
 
 ## Fork
 
+* After a fork, a breakpoint set while one process is stopped does not reach
+  the other: each process keeps its own copy of the session. With a child
+  stopped at `binding.b`, `b 2` stops the child at line 2, but the parent,
+  stopping later, runs past line 2 (expected: it stops there). Reproduced on
+  626b88f in local and UNIX domain socket modes. Not fixed: adding state
+  sync on top of the shared lock and socket would make fork support more
+  fragile. Left for a redesign that keeps the session outside the debuggee
+  (debug 2.0).
 * With `fork_mode both`, a fork in an evaluation at a stop (`p pid = fork`)
   leaves both the parent and the child unable to leave the stop: `c` gives
   `[REPL ERROR] @lock_level underflow: 0` in each. v1.13.1 and v1.11.2 are
@@ -360,11 +357,13 @@ the trap context.
   * Ruby 2.7: `DAPLogpointTest#test_method_breakpoint_log_from_the_debug_console`
     fails about 1 in 3 runs, on master as well. It also failed once on Ruby
     3.1; 10 local runs on Ruby 3.1.6 passed.
-* `ColorTest` sets `TERM` when it is loaded; it fails
-  (`test_colored_inspect_color_objects_if_use_colorize`) when `TERM=dumb` is
-  set after that and before it runs, as a console scenario does. Not in the
-  default order, where it runs first. Setting `TERM` in its `setup` would
-  isolate it.
+* The console tests take close to ruby/ruby's limit on a busy machine.
+  `tool/test-bundled-gems.rb` stops debug's `rake test` at 600 s. On a
+  16-core machine with ruby master (2026-12-19), one run took 263 to 357 s
+  with 6 runs at once, and 560 to 604 s with 12 at once. None of the 64 runs
+  failed a test or left a process behind. Since #1260 ruby/ruby's CI runs
+  the local mode only (145 s for all console tests under that condition,
+  one local run), which leaves more room.
 * Console tests leave `RUBY_DEBUG_TEST_UI`, `RUBY_DEBUG_NO_COLOR`,
   `RUBY_DEBUG_NO_RELINE`, `RUBY_DEBUG_HISTORY_FILE`, `TERM` and `RUBYOPT`
   set (`ConsoleTestCase#prepare_test_environment` sets them in `ENV`), so a
