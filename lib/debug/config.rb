@@ -333,6 +333,19 @@ module DEBUGGER__
         o.on('--no-sigint-hook', 'Disable to trap SIGINT') do
           config[:no_sigint_hook] = true
         end
+        o.on('--config=NAME=VALUE', 'Set the configuration NAME to VALUE, as RUBY_DEBUG_<NAME>=VALUE does',
+                                    '(e.g. --config show_frames=5). `config` in the debug console lists the names.',
+                                    'Can be given more than once.') do |kv|
+          name, val = kv.split('=', 2)
+          raise OptionParser::InvalidArgument.new(kv, '(give NAME=VALUE)') if name.empty? || val.nil?
+          key = name.to_sym
+          raise OptionParser::InvalidArgument.new(kv, "(unknown configuration: #{name})") unless CONFIG_MAP[key]
+          begin
+            config[key] = parse_config_value(key, val)
+          rescue RuntimeError => e
+            raise OptionParser::InvalidArgument.new(kv, "(#{e.message})")
+          end
+        end
 
         o.on('-c', '--command', 'Enable command mode.',
                                 'The first argument should be a command name in $PATH.',

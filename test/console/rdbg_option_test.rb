@@ -489,5 +489,34 @@ module DEBUGGER__
       assert_match(/\(rdbg:batch\) p x\s+=> 1\s+\(rdbg:batch\) quit/, out)
       assert_not_match(/^after_rescue$/, out)
     end
+
+    def test_config_option_sets_configurations
+      out = run_batch("x = 1\n", "--batch --config show_src_lines=3 --config no_hint=true -e 'config show_src_lines ;; config no_hint'")
+      assert_match(/^show_src_lines = 3$/, out)
+      assert_match(/^no_hint = true$/, out)
+    end
+
+    def test_config_option_wins_over_the_environment
+      out = run_batch("x = 1\n", "--batch --config show_src_lines=3 -e 'config show_src_lines'", env: {'RUBY_DEBUG_SHOW_SRC_LINES' => '5'})
+      assert_match(/^show_src_lines = 3$/, out)
+    end
+
+    def test_config_option_with_an_unknown_name_is_an_error
+      out = run_rdbg_to_fail("--batch --config no_such_config=1 -- -e 'p :ran'")
+      assert_match(/invalid argument: --config no_such_config=1 \(unknown configuration: no_such_config\)/, out)
+      assert_not_match(/^:ran$/, out)
+    end
+
+    def test_config_option_without_a_value_is_an_error
+      out = run_rdbg_to_fail("--batch --config show_frames -- -e 'p :ran'")
+      assert_match(/invalid argument: --config show_frames \(give NAME=VALUE\)/, out)
+      assert_not_match(/^:ran$/, out)
+    end
+
+    def test_config_option_with_a_wrong_value_is_an_error
+      out = run_rdbg_to_fail("--batch --config log_level=LOUD -- -e 'p :ran'")
+      assert_match(/invalid argument: --config log_level=LOUD \(Unknown loglevel: LOUD\)/, out)
+      assert_not_match(/^:ran$/, out)
+    end
   end
 end
