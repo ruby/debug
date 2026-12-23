@@ -364,7 +364,7 @@ module DEBUGGER__
       @iseq = iseq
       @type = event
       @line = line
-      @path = iseq.absolute_path
+      @path = iseq.absolute_path || iseq.path # eval'ed code, such as ERB templates, has only path
       @also = also
 
       update_key

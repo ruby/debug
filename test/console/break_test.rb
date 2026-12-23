@@ -1074,6 +1074,44 @@ module DEBUGGER__
     end
   end
 
+  class BreakAtLinesInEvaledCodeTest < ConsoleTestCase
+    def program path
+      <<~RUBY
+      1| eval(<<SRC, TOPLEVEL_BINDING, #{path.dump}, 1)
+      2| def foo
+      3|   a = 1
+      4|   a + 1
+      5| end
+      6| SRC
+      7| foo
+      8| __LINE__
+      RUBY
+    end
+
+    def test_breakpoint_shows_the_path_given_to_eval
+      with_extra_tempfile do |extra_file|
+        location = /BP - Line  #{Regexp.escape(extra_file.path)}:3 \(line\)/
+
+        debug_code(program(extra_file.path)) do
+          type 'break 7'
+          type 'continue'
+          type "break #{extra_file.path}:3"
+          assert_line_text(location)
+          type 'break'
+          assert_line_text(location)
+          type 'continue'
+          assert_line_num 3
+          assert_line_text(/Stop by #1  #{location}/)
+          type 'continue'
+        end
+      end
+    end
+
+    def extra_file
+      "placeholder\n" * 4
+    end
+  end
+
   class BreakAtLineTest < ConsoleTestCase
     def program path
       <<~RUBY
