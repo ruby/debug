@@ -1033,6 +1033,9 @@ Debug console mode:
         --no-rc                      Ignore ~/.rdbgrc
         --no-color                   Disable colorize
         --no-sigint-hook             Disable to trap SIGINT
+        --config=NAME=VALUE          Set the configuration NAME to VALUE, as RUBY_DEBUG_<NAME>=VALUE does
+                                     (e.g. --config show_frames=5). `config` in the debug console lists the names.
+                                     Can be given more than once.
     -c, --command                    Enable command mode.
                                      The first argument should be a command name in $PATH.
                                      Example: 'rdbg -c bundle exec rake test'
