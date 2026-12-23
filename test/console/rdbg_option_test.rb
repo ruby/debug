@@ -300,6 +300,28 @@ module DEBUGGER__
       assert_not_match(/^after_plain$/, out)
     end
 
+    WIDTH_PROGRAM = <<~RUBY
+      s = 'x' * 500 + 'END'
+      l = 'y' * 2000 + 'END'
+      debugger
+    RUBY
+
+    def test_batch_fits_the_output_in_1000_columns_by_default
+      out = run_batch(WIDTH_PROGRAM, "--batch -n -e 'info locals'")
+      assert_match(/^s = "x{500}END"$/, out)
+      assert_match(/^l = "y{992}\.\.\.$/, out) # 1000 columns
+    end
+
+    def test_batch_with_width_0_does_not_cut_the_output
+      out = run_batch(WIDTH_PROGRAM, "--batch -n -e 'info locals'", env: {'RUBY_DEBUG_WIDTH' => '0'})
+      assert_match(/^l = "y{2000}END"$/, out)
+    end
+
+    def test_batch_with_width_fits_the_output_in_it
+      out = run_batch(WIDTH_PROGRAM, "--batch -n -e 'info locals'", env: {'RUBY_DEBUG_WIDTH' => '30'})
+      assert_match(/^s = "x{22}\.\.\.$/, out) # 30 columns
+    end
+
     # Each stop runs its own do: commands, also one that waits for another thread's stop.
     def test_batch_runs_do_commands_at_each_thread_stop
       out = run_batch(<<~RUBY, "--batch -e 'b 2 do: p [:hit, i] ;; c'")

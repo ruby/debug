@@ -23,6 +23,7 @@ module DEBUGGER__
     no_reline:           ['RUBY_DEBUG_NO_RELINE',      "UI: Do not use Reline library",              :bool, "false"],
     no_hint:             ['RUBY_DEBUG_NO_HINT',        "UI: Do not show the hint on the REPL",       :bool, "false"],
     no_lineno:           ['RUBY_DEBUG_NO_LINENO',      "UI: Do not show line numbers",               :bool, "false"],
+    width:               ['RUBY_DEBUG_WIDTH',          "UI: Screen width to fit the output in; 0 is no limit (default: the console's width; 1000 in batch mode)", :int],
     no_repeat:           ['RUBY_DEBUG_NO_REPEAT',      "UI: Do not repeat last line when empty line",:bool, "false"],
     irb_console:         ["RUBY_DEBUG_IRB_CONSOLE",    "UI: Use IRB as the console",                 :bool, "false"],
     rbs_completion:      ["RUBY_DEBUG_RBS_COMPLETION", "UI: Complete Ruby code with RBS signatures too (repl_type_completor; loaded at the first completion)", :bool, "true"],
@@ -443,6 +444,9 @@ module DEBUGGER__
         o.separator "      runs target.rb to its end, printing x each time line 2 runs."
         o.separator "  '#{rdbg} --batch --break \"target.rb:2 do: bt 2\" target.rb'"
         o.separator "      runs target.rb to its end, running `bt 2` each time line 2 runs."
+        o.separator ''
+        o.separator '  Batch mode fits the output in 1000 columns: `info` cuts a longer value, ending it with `...`.'
+        o.separator '  `p` shows the whole value; RUBY_DEBUG_WIDTH=0 takes the limit away.'
         o.separator ''
         o.separator '  To debug tests, run a test file with rdbg (`rake test` runs them in a child process,'
         o.separator '  which `rdbg -c` does not reach):'
