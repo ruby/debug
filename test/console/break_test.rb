@@ -1090,12 +1090,14 @@ module DEBUGGER__
 
     def test_breakpoint_shows_the_path_given_to_eval
       with_extra_tempfile do |extra_file|
-        location = /BP - Line  #{Regexp.escape(extra_file.path)}:3 \(line\)/
+        # `break` looks for the real path, and the temporary directory can be a symlink (macOS).
+        path = File.realpath(extra_file.path)
+        location = /BP - Line  #{Regexp.escape(path)}:3 \(line\)/
 
-        debug_code(program(extra_file.path)) do
+        debug_code(program(path)) do
           type 'break 7'
           type 'continue'
-          type "break #{extra_file.path}:3"
+          type "break #{path}:3"
           assert_line_text(location)
           type 'break'
           assert_line_text(location)
@@ -1103,6 +1105,35 @@ module DEBUGGER__
           assert_line_num 3
           assert_line_text(/Stop by #1  #{location}/)
           type 'continue'
+        end
+      end
+    end
+
+    def test_breakpoints_can_be_set_on_the_same_line_of_two_evaled_files
+      with_extra_tempfile do |file1|
+        with_extra_tempfile do |file2|
+          path1, path2 = [file1, file2].map { |file| File.realpath(file.path) }
+
+          code = <<~RUBY
+          1| eval("def foo\\n  a = 1\\n  a\\nend", TOPLEVEL_BINDING, #{path1.dump}, 1)
+          2| eval("def bar\\n  a = 2\\n  a\\nend", TOPLEVEL_BINDING, #{path2.dump}, 1)
+          3| foo
+          4| bar
+          RUBY
+
+          debug_code(code) do
+            type 'break 3'
+            type 'continue'
+            type "break #{path1}:3"
+            assert_line_text(/#1  BP - Line  #{Regexp.escape(path1)}:3 \(line\)/)
+            type "break #{path2}:3"
+            assert_line_text(/#2  BP - Line  #{Regexp.escape(path2)}:3 \(line\)/)
+            type 'continue'
+            assert_line_text(/Stop by #1  BP - Line  #{Regexp.escape(path1)}:3 \(line\)/)
+            type 'continue'
+            assert_line_text(/Stop by #2  BP - Line  #{Regexp.escape(path2)}:3 \(line\)/)
+            type 'continue'
+          end
         end
       end
     end
