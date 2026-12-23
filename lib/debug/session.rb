@@ -2470,8 +2470,18 @@ module DEBUGGER__
     create_method_added_tracker Module, :method_added, :instance_method
     create_method_added_tracker BasicObject, :singleton_method_added, :instance_method
 
+    UNLIMITED_WIDTH = 2 ** 30
+    BATCH_WIDTH = 1000
+
     def width
-      @ui.width
+      if (w = CONFIG[:width]).nil?
+        # Batch mode has nobody's window to fit in; the limit keeps a huge value from flooding the output.
+        CONFIG[:batch] ? BATCH_WIDTH : @ui.width
+      elsif w > 0
+        w
+      else
+        UNLIMITED_WIDTH
+      end
     end
 
     def check_postmortem

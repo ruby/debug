@@ -505,4 +505,46 @@ module DEBUGGER__
       end
     end
   end
+
+  class WidthTest < ConsoleTestCase
+    def program
+      <<~RUBY
+      1| a = 'x' * 200 + 'END'
+      2| b = :b
+      RUBY
+    end
+
+    def test_info_cuts_a_long_value_to_the_console_width_by_default
+      debug_code(program) do
+        type 'step'
+        type 'info locals'
+        assert_line_text(/a = "x+\.\.\./)
+        assert_no_line_text(/END/)
+        type 'c'
+      end
+    end
+
+    def test_width_0_shows_the_whole_value
+      debug_code(program) do
+        type 'step'
+        type 'config set width 0'
+        type 'info locals'
+        assert_line_text(/a = "x{200}END"/)
+        type 'c'
+      end
+    end
+
+    def test_width_cuts_a_value_to_the_given_width
+      debug_code(program) do
+        type 'step'
+        type 'config set width 30'
+        type 'info locals'
+        assert_line_text(/^a = "x{22}\.\.\./) # 30 columns
+        type 'config set width 300'
+        type 'info locals'
+        assert_line_text(/a = "x{200}END"/)
+        type 'c'
+      end
+    end
+  end
 end
