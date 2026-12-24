@@ -588,6 +588,7 @@ config set no_color true
   * `RUBY_DEBUG_NO_RELINE` (`no_reline`): Do not use Reline library (default: false)
   * `RUBY_DEBUG_NO_HINT` (`no_hint`): Do not show the hint on the REPL (default: false)
   * `RUBY_DEBUG_NO_LINENO` (`no_lineno`): Do not show line numbers (default: false)
+  * `RUBY_DEBUG_WIDTH` (`width`): Screen width to fit the output in; 0 is no limit (default: the console's width; 1000 in batch mode)
   * `RUBY_DEBUG_NO_REPEAT` (`no_repeat`): Do not repeat last line when empty line (default: false)
   * `RUBY_DEBUG_IRB_CONSOLE` (`irb_console`): Use IRB as the console (default: false)
   * `RUBY_DEBUG_RBS_COMPLETION` (`rbs_completion`): Complete Ruby code with RBS signatures too (repl_type_completor; loaded at the first completion) (default: true)
@@ -1032,6 +1033,9 @@ Debug console mode:
         --no-rc                      Ignore ~/.rdbgrc
         --no-color                   Disable colorize
         --no-sigint-hook             Disable to trap SIGINT
+        --config=NAME=VALUE          Set the configuration NAME to VALUE, as RUBY_DEBUG_<NAME>=VALUE does
+                                     (e.g. --config show_frames=5). `config` in the debug console lists the names.
+                                     Can be given more than once.
     -c, --command                    Enable command mode.
                                      The first argument should be a command name in $PATH.
                                      Example: 'rdbg -c bundle exec rake test'
@@ -1091,6 +1095,9 @@ Batch mode:
       runs target.rb to its end, printing x each time line 2 runs.
   'rdbg --batch --break "target.rb:2 do: bt 2" target.rb'
       runs target.rb to its end, running `bt 2` each time line 2 runs.
+
+  Batch mode fits the output in 1000 columns: `info` cuts a longer value, ending it with `...`.
+  `p` shows the whole value; RUBY_DEBUG_WIDTH=0 takes the limit away.
 
   To debug tests, run a test file with rdbg (`rake test` runs them in a child process,
   which `rdbg -c` does not reach):
