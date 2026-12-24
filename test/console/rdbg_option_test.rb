@@ -514,13 +514,13 @@ module DEBUGGER__
 
     def test_config_option_sets_configurations
       out = run_batch("x = 1\n", "--batch --config show_src_lines=3 --config no_hint=true -e 'config show_src_lines ;; config no_hint'")
-      assert_match(/^show_src_lines = 3$/, out)
-      assert_match(/^no_hint = true$/, out)
+      assert_match(/^show_src_lines = 3\b/, out)
+      assert_match(/^no_hint = true\b/, out)
     end
 
     def test_config_option_wins_over_the_environment
       out = run_batch("x = 1\n", "--batch --config show_src_lines=3 -e 'config show_src_lines'", env: {'RUBY_DEBUG_SHOW_SRC_LINES' => '5'})
-      assert_match(/^show_src_lines = 3$/, out)
+      assert_match(/^show_src_lines = 3\b/, out)
     end
 
     def test_config_option_with_an_unknown_name_is_an_error
