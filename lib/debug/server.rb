@@ -599,16 +599,25 @@ module DEBUGGER__
       ::DEBUGGER__.warn "Debugger can attach via UNIX domain socket (#{@sock_path})"
       vscode_setup @sock_path if CONFIG[:open] == 'vscode'
 
-      begin
-        Socket.unix_server_loop @sock_path do |sock, client|
-          @sock_for_fork = sock
-          @client_addr = client
+      listening = false
 
-          yield sock
-        ensure
-          sock.close
-          @sock_for_fork = nil
+      begin
+        Socket.unix_server_socket @sock_path do |server|
+          listening = true
+
+          Socket.accept_loop(server) do |sock, client|
+            @sock_for_fork = sock
+            @client_addr = client
+
+            yield sock
+          ensure
+            sock.close
+            @sock_for_fork = nil
+          end
         end
+      rescue Errno::ENOENT
+        # A forked process listens on the same path, so it may have unlinked the socket file already.
+        raise unless listening
       rescue Errno::ECONNREFUSED => _e
         ::DEBUGGER__.warn "#{_e.message} (socket path: #{@sock_path})"
 
