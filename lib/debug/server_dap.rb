@@ -342,14 +342,17 @@ module DEBUGGER__
     end
 
     def process
-      while req = recv_request
-        process_request(req)
-      end
-    rescue Errno::ECONNRESET
-    ensure
       # At exit the VM kills this thread and the session raises Terminate into it: the second
-      # must not cut this short, or the client never gets terminated.
+      # must not cut the ensure short, or the client never gets terminated.  The mask is set here,
+      # as the second could still come while the ensure sets it (making the hash calls Object.hash).
       Thread.handle_interrupt(Object => :never) do
+        Thread.handle_interrupt(Object => :immediate) do
+          while req = recv_request
+            process_request(req)
+          end
+        end
+      rescue Errno::ECONNRESET
+      ensure
         # Also after an error, such as a malformed frame: the next client cannot remove them.
         clear_dap_breakpoints
         # The objects its evaluations keep are freed; the next client has its own references.
