@@ -136,6 +136,7 @@ module DEBUGGER__
     def dap_setup bytes
       @seq = 0
       @send_lock = Mutex.new
+      @announce_lock = Mutex.new
 
       show_protocol :>, bytes
       req = JSON.load(bytes)
@@ -536,13 +537,13 @@ module DEBUGGER__
       ## control
       when 'continue'
         # Resumes every thread, so any threadId: without thread events, the client's may have ended.
-        enqueue_at_stop req.merge(dap_stop_id: @announced_stop_id)
+        enqueue_at_stop req.merge(dap_stop_id: announced_stop_id)
       when 'pause'
         # Process-wide, so any threadId: without thread events, the client's may have ended.
         send_response req
         pause
       when 'next', 'stepIn', 'stepOut', 'stepBack'
-        enqueue_at_stop req.merge(dap_stop_id: @announced_stop_id)
+        enqueue_at_stop req.merge(dap_stop_id: announced_stop_id)
       when 'terminate'
         send_response req
         exit
@@ -610,10 +611,17 @@ module DEBUGGER__
     end
 
     # The stop whose stopped event went out last; continue and step act only on it.  Set after the event is
-    # written, so that a request read meanwhile fails rather than acts on a stop not yet told.
+    # written, so that a request read before it fails rather than acts on a stop not yet told.  With the lock:
+    # a client can answer the event before the stop is set.
     private def send_stopped **body
-      send_event 'stopped', **body
-      @announced_stop_id = @session.current_stop_id
+      @announce_lock.synchronize do
+        send_event 'stopped', **body
+        @announced_stop_id = @session.current_stop_id
+      end
+    end
+
+    private def announced_stop_id
+      @announce_lock.synchronize { @announced_stop_id }
     end
 
     ## called by the SESSION thread

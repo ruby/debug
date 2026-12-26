@@ -133,6 +133,36 @@ module DEBUGGER__
     end
   end
 
+  class DAPRequestRightAfterStoppedTest < ProtocolTestCase
+    include DAPRequestRaceHelper
+
+    # The debugger goes on late after it wrote a stopped event, as on a busy machine.
+    PROGRAM = <<~RUBY
+       1| ui = DEBUGGER__::SESSION.instance_variable_get(:@ui)
+       2| def ui.send_event(name, **)
+       3|   super
+       4|   sleep 0.2 if name == 'stopped'
+       5| end
+       6| a = 1
+       7| b = 2
+       8| c = 3
+    RUBY
+
+    def test_a_step_and_a_continue_sent_right_after_the_stopped_event_are_taken
+      run_protocol_scenario PROGRAM, cdp: false do
+        await_first_stop
+        req_add_breakpoint 6
+        thread = req_continue.dig(:body, :threadId)
+        res = await_response(send_only('next', threadId: thread))
+        assert_equal true, res[:success], res.inspect
+
+        assert_not_nil await_stopped
+        res = await_response(send_only('continue', threadId: thread))
+        assert_equal true, res[:success], res.inspect
+      end
+    end
+  end
+
   class DAPRequestAtThreadEndTest < ProtocolTestCase
     include DAPRequestRaceHelper
 
