@@ -18,24 +18,31 @@ module DEBUGGER__
     DAP_JSON_PATH = "#{__dir__}/../../debugAdapterProtocol.json"
     CDP_JSON_PATH = "#{__dir__}/../../chromeDevToolsProtocol.json"
 
+    def self.load_schema path, url, tries: 5, wait: 1
+      return File.read(path) if File.exist? path
+
+      begin
+        res = Net::HTTP.get_response(URI.parse(url))
+        res.value # raises an error unless the status is 2xx
+      rescue StandardError
+        raise if (tries -= 1) <= 0
+        sleep wait
+        wait *= 2
+        retry
+      end
+
+      File.write path, res.body
+      res.body
+    end
+
     begin
       require 'json-schema'
-      if File.exist? DAP_JSON_PATH
-        json = File.read(DAP_JSON_PATH)
-      else
-        json = Net::HTTP.get(URI.parse('https://microsoft.github.io/debug-adapter-protocol/debugAdapterProtocol.json'))
-        File.write DAP_JSON_PATH, json
-      end
+      json = load_schema(DAP_JSON_PATH, 'https://microsoft.github.io/debug-adapter-protocol/debugAdapterProtocol.json')
       DAP_HASH = JSON.parse(json, symbolize_names: true)
     rescue LoadError
     end
 
-    if File.exist? CDP_JSON_PATH
-      json = File.read(CDP_JSON_PATH)
-    else
-      json = Net::HTTP.get(URI.parse('https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/json/js_protocol.json'))
-      File.write CDP_JSON_PATH, json
-    end
+    json = load_schema(CDP_JSON_PATH, 'https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/json/js_protocol.json')
     CDP_HASH = JSON.parse(json, symbolize_names: true)
 
     # API
