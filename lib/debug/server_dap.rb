@@ -157,6 +157,7 @@ module DEBUGGER__
         # UI_DAP.local_fs_set if @local_addr.ipv4_loopback? || @local_addr.ipv6_loopback?
       end
 
+      @dap_attached = false
       @dap_vscode_client = arguments['clientID'] == 'vscode'
       @dap_variable_types = arguments['supportsVariableType'] == true
       @dap_line_base = arguments['linesStartAt1'] == false ? 0 : 1
@@ -411,6 +412,7 @@ module DEBUGGER__
 
       ## boot/configuration
       when 'launch'
+        @dap_attached = false
         send_response req
         # `launch` runs on debuggee on the same file system
         UI_DAP.local_fs_map_set req.dig('arguments', 'localfs') || req.dig('arguments', 'localfsMap') || true
@@ -419,6 +421,7 @@ module DEBUGGER__
         load_extensions req
 
       when 'attach'
+        @dap_attached = true
         send_response req
         UI_DAP.local_fs_map_set req.dig('arguments', 'localfs') || req.dig('arguments', 'localfsMap')
 
@@ -511,6 +514,9 @@ module DEBUGGER__
         unless suspend == true || suspend == false
           return send_response req, success: false, message: 'suspendDebuggee must be a boolean'
         end
+
+        # A restart reconnects to the existing process in an attach session.
+        terminate = false if @dap_attached && args['restart'] == true
 
         clear_dap_breakpoints
         send_response req
