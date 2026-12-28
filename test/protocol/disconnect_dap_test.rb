@@ -31,6 +31,21 @@ module DEBUGGER__
       end
     end
 
+    def test_restart_disconnect_keeps_an_attached_debuggee_alive
+      program = <<~RUBY
+        1| STDIN.gets
+        2| puts 'dap restart resumed'
+      RUBY
+      run_protocol_scenario program, cdp: false do
+        disconnect_and_close restart: true, terminateDebuggee: true
+        attach_to_dap_server
+        assert_reattached
+
+        @remote_info.w.puts 'resume'
+        assert_equal 'dap restart resumed', debuggee_output('dap restart resumed')
+      end
+    end
+
     def test_disconnect_with_terminateDebuggee_kills_debuggee
       run_protocol_scenario PROGRAM, cdp: false do
         req_dap_disconnect(terminate_debuggee: true)
