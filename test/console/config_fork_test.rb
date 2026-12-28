@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'open3'
+require 'tmpdir'
 require_relative '../support/console_test_case'
 
 module DEBUGGER__
@@ -218,6 +220,32 @@ module DEBUGGER__
         type "p r.gets"
         assert_line_text(/=> "from the parent\\n"/)
         type "c"
+      end
+    end
+  end
+
+  class ForkUnixDomainSocketTest < ConsoleTestCase
+    def program
+      <<~RUBY
+        1| sleep 0.5
+        2| pid = fork do
+        3|   sleep 0.5
+        4| end
+        5| Process.waitpid pid
+        6| puts :parent_finished
+      RUBY
+    end
+
+    # The parent and the child listen on the same path, and the child unlinks it first.
+    def test_the_parent_exits_quietly_after_the_child_unlinks_the_socket
+      write_temp_file(strip_line_num(program))
+
+      Dir.mktmpdir do |dir|
+        env = {'RUBY_DEBUG_SOCK_PATH' => File.join(dir, 'sock')}
+        out, status = Timeout.timeout(TIMEOUT_SEC) { Open3.capture2e(env, "#{RDBG_EXECUTABLE} -n -O #{temp_file_path}") }
+        assert_predicate status, :success?, out
+        assert_match(/parent_finished/, out)
+        assert_no_match(/ENOENT|terminated with exception/, out)
       end
     end
   end
